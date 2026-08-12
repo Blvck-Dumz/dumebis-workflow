@@ -1,0 +1,1881 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Dumebi's Workflow</title>
+
+<script>
+/* ════════════════════════════════════════════════════════════════
+   ROTA TEMPLATE — edit this block when a new 6-week rota is issued.
+   anchor: the Monday of Week 1 Day 1 (no shifts exist before it).
+   weeks:  one array per rota week, 7 entries Mon..Sun.
+           null = OFF. Otherwise { start, end, sleepIn?, provisional?, note? }
+           sleepIn: true = work the shift, then sleep on site until the
+           next day's 07:00 start (overnight occupies the calendar but
+           does not count toward waking hours).
+   ════════════════════════════════════════════════════════════════ */
+const SETTINGS = {
+  // Minimum rest (hours) to enforce between shifts. 0 = rule off: no rest
+  // warnings, pickable windows run right up to adjacent commitments.
+  // Set back to 11 to restore the UK working-time guidance behaviour.
+  restHours: 0,
+};
+
+/* Bank shifts seeded on FIRST run only (when no saved data exists yet).
+   Read from the agency app calendar, Aug–Sep 2026. All were assumed to be
+   the 21:30–08:30 night pattern shown for Tue 11 Aug — tap any shift in the
+   dashboard to correct its times. */
+const INITIAL_BANK = [
+  "2026-08-11","2026-08-12","2026-08-17","2026-08-18","2026-08-19",
+  "2026-08-23","2026-08-24","2026-08-25","2026-08-26","2026-08-30",
+  "2026-08-31","2026-09-01","2026-09-06","2026-09-07","2026-09-08",
+  "2026-09-09","2026-09-13","2026-09-15","2026-09-20","2026-09-23",
+].map((date, i) => ({ id: "seed-" + i, job: "B&H City Council", date, start: "21:30", end: "08:30" }));
+
+const ROTA = {
+  job: "Grace Eyre",
+  anchor: "2026-08-17",
+  contractWeeklyHours: 37.5,
+  weeks: [
+    /* W1 */ [ {start:"11:00",end:"19:00"}, {start:"09:00",end:"17:00"}, null, {start:"15:00",end:"23:00",sleepIn:true}, {start:"07:00",end:"14:30"}, null, null ],
+    /* W2 */ [ {start:"15:00",end:"23:00",sleepIn:true}, {start:"07:00",end:"15:00"}, null, null, null, {start:"15:00",end:"23:00",sleepIn:true}, {start:"07:00",end:"15:00"} ],
+    /* W3 */ [ {start:"11:00",end:"19:00"}, {start:"10:00",end:"18:00"}, {start:"09:00",end:"17:00"}, null, null, {start:"14:00",end:"23:00",sleepIn:true}, {start:"07:00",end:"15:00"} ],
+    /* W4 */ [ {start:"09:00",end:"18:00"}, {start:"11:00",end:"19:00"}, null, null, {start:"14:00",end:"23:00",sleepIn:true,provisional:true,note:"W4 hours pending team-leader confirmation — Wednesday's 7.5h being redistributed into sleep-ins"}, {start:"07:00",end:"15:00"}, null ],
+    /* W5 */ [ {start:"15:00",end:"23:00",sleepIn:true}, {start:"07:00",end:"15:00"}, {start:"09:00",end:"17:00"}, {start:"11:00",end:"19:00"}, {start:"09:00",end:"16:00"}, null, null ],
+    /* W6 */ [ {start:"09:00",end:"17:00"}, {start:"09:00",end:"17:00"}, {start:"10:00",end:"18:00"}, {start:"15:00",end:"23:00",sleepIn:true}, {start:"07:00",end:"15:00"}, null, null ],
+  ],
+};
+</script>
+
+<style>
+/* ── theme ─────────────────────────────────────────────────── */
+:root {
+  color-scheme: light;
+  --bg: #f4f1ea;
+  --card: #fdfcf8;
+  --card-2: #f8f5ee;
+  --ink: #1d1a15;
+  --ink-2: #5d584d;
+  --ink-3: #8d8779;
+  --line: #e5e0d4;
+  --ring: rgba(29,26,21,.10);
+  --job-0: #4a3aa7;  /* rota — violet */
+  --job-1: #1baf7a;  /* bank slot 1 — aqua */
+  --job-2: #eb6834;  /* bank slot 2 — orange */
+  --job-3: #2a78d6;  /* bank slot 3 — blue */
+  --job-4: #e87ba4;  /* bank slot 4 — magenta */
+  --good: #0ca30c;
+  --good-text: #006300;
+  --night: #4657c9;
+  --warn: #b97900;
+  --warn-raw: #fab219;
+  --crit: #d03b3b;
+  --crit-text: #b02a2a;
+  --shadow: 0 1px 2px rgba(29,26,21,.05), 0 6px 20px -8px rgba(29,26,21,.12);
+  --tint: 10%;
+  --tint-strong: 16%;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #121117;
+    --card: #1b1a21;
+    --card-2: #211f28;
+    --ink: #f0ede6;
+    --ink-2: #aaa59b;
+    --ink-3: #7c776d;
+    --line: #2b2933;
+    --ring: rgba(255,255,255,.09);
+    --job-0: #9085e9;
+    --job-1: #199e70;
+    --job-2: #d95926;
+    --job-3: #3987e5;
+    --job-4: #d55181;
+    --good: #0ca30c;
+    --good-text: #37c437;
+    --night: #93a2f2;
+    --warn: #fab219;
+    --crit: #e05252;
+    --crit-text: #ef8080;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px -10px rgba(0,0,0,.5);
+    --tint: 14%;
+    --tint-strong: 22%;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121117;
+  --card: #1b1a21;
+  --card-2: #211f28;
+  --ink: #f0ede6;
+  --ink-2: #aaa59b;
+  --ink-3: #7c776d;
+  --line: #2b2933;
+  --ring: rgba(255,255,255,.09);
+  --job-0: #9085e9;
+  --job-1: #199e70;
+  --job-2: #d95926;
+  --job-3: #3987e5;
+  --job-4: #d55181;
+  --good: #0ca30c;
+  --good-text: #37c437;
+  --night: #93a2f2;
+  --warn: #fab219;
+  --crit: #e05252;
+  --crit-text: #ef8080;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px -10px rgba(0,0,0,.5);
+  --tint: 14%;
+  --tint-strong: 22%;
+}
+
+/* ── base ──────────────────────────────────────────────────── */
+* { box-sizing: border-box; margin: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  padding: 0 max(12px, env(safe-area-inset-left)) calc(140px + env(safe-area-inset-bottom));
+}
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+button:focus-visible, a:focus-visible, input:focus-visible {
+  outline: 2px solid var(--job-3); outline-offset: 2px; border-radius: 6px;
+}
+.wrap { max-width: 980px; margin: 0 auto; }
+
+/* ── header ────────────────────────────────────────────────── */
+header {
+  position: sticky; top: 0; z-index: 20;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  padding: calc(10px + env(safe-area-inset-top)) 0 8px;
+  margin: 0 -4px;
+}
+.head-row { display: flex; align-items: center; gap: 6px; padding: 0 4px; }
+.week-title { flex: 1; min-width: 0; text-align: center; }
+.week-title h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; }
+.week-title .cycle {
+  font-size: .72rem; color: var(--ink-2); font-weight: 600;
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+}
+@media (max-width: 430px) {
+  .head-row { gap: 4px; }
+  .week-title h1 { font-size: .95rem; }
+  .week-title .cycle { font-size: .66rem; }
+  .nav-btn { width: 36px; height: 36px; border-radius: 10px; }
+  .pill-btn { height: 36px; padding: 0 10px; border-radius: 10px; font-size: .78rem; }
+}
+.cycle-dots { display: inline-flex; gap: 3px; }
+.cycle-dots i {
+  width: 5px; height: 5px; border-radius: 50%;
+  background: var(--line); transition: background .3s;
+}
+.cycle-dots i.on { background: var(--job-0); }
+.nav-btn {
+  width: 40px; height: 40px; border-radius: 12px; flex: none;
+  display: grid; place-items: center; font-size: 1.15rem;
+  background: var(--card); box-shadow: 0 0 0 1px var(--ring);
+  transition: transform .12s ease, opacity .2s;
+}
+.nav-btn:active { transform: scale(.92); }
+.nav-btn[disabled] { opacity: .3; cursor: default; }
+.pill-btn {
+  height: 40px; padding: 0 13px; border-radius: 12px; flex: none;
+  font-size: .82rem; font-weight: 650;
+  background: var(--card); box-shadow: 0 0 0 1px var(--ring);
+  transition: transform .12s ease;
+}
+.pill-btn:active { transform: scale(.94); }
+
+/* ── headline ──────────────────────────────────────────────── */
+.headline {
+  display: flex; gap: 10px; align-items: stretch; margin: 10px 0 12px;
+}
+.hero {
+  flex: 1.6; background: var(--card); border-radius: 20px; padding: 16px 18px 14px;
+  box-shadow: var(--shadow); position: relative; overflow: hidden;
+}
+.hero::after {
+  content: ""; position: absolute; inset: 0 0 auto 0; height: 3px;
+  background: linear-gradient(90deg, var(--job-0), var(--job-1), var(--job-3));
+  opacity: .8;
+}
+.hero .big {
+  font-size: clamp(2.1rem, 9vw, 2.9rem); font-weight: 800; letter-spacing: -.03em;
+  line-height: 1.05;
+}
+.hero .big small { font-size: .55em; font-weight: 700; color: var(--ink-2); margin-left: 2px; }
+.hero .sub { font-size: .8rem; color: var(--ink-2); font-weight: 550; margin-top: 2px; }
+.pick-tile {
+  flex: 1; background: var(--card); border-radius: 20px; padding: 16px 16px 14px;
+  box-shadow: var(--shadow); display: flex; flex-direction: column; justify-content: center;
+}
+.pick-tile .big {
+  font-size: clamp(1.9rem, 8vw, 2.6rem); font-weight: 800; letter-spacing: -.03em;
+  color: var(--good-text); line-height: 1.05;
+}
+.pick-tile .big.zero { color: var(--ink-3); }
+.pick-tile .sub { font-size: .78rem; color: var(--ink-2); font-weight: 550; }
+.statbar {
+  display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px;
+}
+.chip {
+  font-size: .74rem; font-weight: 600; color: var(--ink-2);
+  background: var(--card); border-radius: 99px; padding: 5px 11px;
+  box-shadow: 0 0 0 1px var(--ring);
+}
+.chip b { color: var(--ink); font-weight: 750; }
+.chip.prov { color: var(--warn); box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 40%, transparent); }
+
+/* ── week / days ───────────────────────────────────────────── */
+#week { touch-action: pan-y; }
+.days { display: flex; flex-direction: column; gap: 10px; }
+@media (min-width: 880px) {
+  .days { display: grid; grid-template-columns: repeat(7, 1fr); align-items: start; }
+}
+@keyframes slide-l { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes slide-r { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.days.anim-l { animation: slide-l .28s cubic-bezier(.2,.7,.3,1); }
+.days.anim-r { animation: slide-r .28s cubic-bezier(.2,.7,.3,1); }
+.days.anim-in { animation: rise .3s ease; }
+
+.day {
+  background: var(--card); border-radius: 18px; padding: 11px 13px 12px;
+  box-shadow: var(--shadow); position: relative;
+  transition: box-shadow .3s ease;
+}
+.day.today { box-shadow: var(--shadow), 0 0 0 2px var(--job-0); }
+.day-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 7px; }
+.day-head .dow { font-weight: 750; font-size: .92rem; }
+.day-head .dnum { font-size: .78rem; color: var(--ink-3); font-weight: 600; }
+.day-head .today-tag {
+  margin-left: auto; font-size: .64rem; font-weight: 800; letter-spacing: .06em;
+  color: var(--job-0); text-transform: uppercase;
+}
+
+/* pickable / rest days: state readable by color AND shape */
+.day.pickable {
+  background: color-mix(in srgb, var(--good) 7%, var(--card));
+  box-shadow: none;
+  border: 2px dashed color-mix(in srgb, var(--good) 45%, var(--line));
+}
+.day.pickable.today { box-shadow: 0 0 0 2px var(--job-0); }
+.day.rest {
+  background: color-mix(in srgb, var(--warn-raw) 6%, var(--card));
+  box-shadow: none;
+  border: 2px dotted color-mix(in srgb, var(--warn-raw) 55%, var(--line));
+}
+.state-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.state-pill {
+  font-size: .64rem; font-weight: 800; letter-spacing: .07em; text-transform: uppercase;
+  padding: 3px 9px; border-radius: 99px;
+}
+.state-pill.ok { background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good-text); }
+.state-pill.tight { background: color-mix(in srgb, var(--warn-raw) 22%, transparent); color: var(--warn); }
+.state-detail { font-size: .82rem; font-weight: 600; color: var(--ink-2); }
+.add-btn {
+  margin-left: auto; width: 34px; height: 34px; border-radius: 11px; flex: none;
+  display: grid; place-items: center; font-size: 1.25rem; font-weight: 700; line-height: 1;
+  color: var(--good-text);
+  background: color-mix(in srgb, var(--good) 14%, transparent);
+  transition: transform .12s ease, background .2s;
+}
+.add-btn:active { transform: scale(.88); }
+
+/* shift blocks */
+.shift {
+  --jc: var(--job-0);
+  border-radius: 12px; padding: 8px 10px 8px 12px; position: relative;
+  background: color-mix(in srgb, var(--jc) var(--tint), var(--card));
+  border-left: 4px solid var(--jc);
+  margin-top: 6px;
+}
+.shift:first-of-type { margin-top: 0; }
+.shift .times { font-weight: 750; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.shift .meta { display: flex; align-items: center; gap: 6px; font-size: .76rem; color: var(--ink-2); font-weight: 600; margin-top: 1px; flex-wrap: wrap; }
+.shift .meta .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--jc); flex: none; }
+.shift .dur { color: var(--ink-3); font-weight: 550; }
+.shift.provisional { border-left-style: dashed; outline: 1.5px dashed color-mix(in srgb, var(--warn-raw) 60%, transparent); outline-offset: -1.5px; }
+.prov-btn {
+  font-size: .68rem; font-weight: 750; color: var(--warn);
+  padding: 1px 7px; border-radius: 99px;
+  background: color-mix(in srgb, var(--warn-raw) 20%, transparent);
+}
+.prov-note {
+  font-size: .74rem; color: var(--warn); font-weight: 550;
+  margin-top: 6px; padding: 6px 9px; border-radius: 8px;
+  background: color-mix(in srgb, var(--warn-raw) 12%, transparent);
+  display: none;
+}
+.prov-note.open { display: block; animation: rise .25s ease; }
+.del-btn {
+  position: absolute; top: 6px; right: 6px;
+  min-width: 26px; height: 26px; padding: 0 7px; border-radius: 9px;
+  font-size: .8rem; font-weight: 700; color: var(--ink-3);
+  display: grid; place-items: center;
+  transition: background .2s, color .2s;
+}
+.del-btn:hover, .del-btn.armed { background: color-mix(in srgb, var(--crit) 16%, transparent); color: var(--crit-text); }
+.del-btn.armed { font-size: .66rem; }
+
+/* sleep-in overnight: hatched continuation, clearly not a working block */
+.si-ext {
+  margin: 6px -10px -8px -12px; padding: 6px 10px 7px 12px;
+  border-radius: 0 0 12px 12px;
+  font-size: .74rem; font-weight: 650; color: var(--ink-2);
+  background: repeating-linear-gradient(135deg,
+    color-mix(in srgb, var(--jc) 16%, transparent) 0 5px,
+    transparent 5px 11px);
+  border-top: 1.5px dashed color-mix(in srgb, var(--jc) 45%, transparent);
+  display: flex; align-items: center; gap: 6px;
+}
+.si-cap {
+  --jc: var(--job-0);
+  margin: -3px 0 7px; padding: 5px 10px 5px 12px;
+  border-radius: 10px; border-left: 4px solid color-mix(in srgb, var(--jc) 55%, transparent);
+  font-size: .74rem; font-weight: 650; color: var(--ink-2);
+  background: repeating-linear-gradient(135deg,
+    color-mix(in srgb, var(--jc) 16%, transparent) 0 5px,
+    transparent 5px 11px);
+  display: flex; align-items: center; gap: 6px;
+}
+.moon { flex: none; opacity: .85; }
+.si-cap.solid {
+  background: color-mix(in srgb, var(--jc) var(--tint), var(--card));
+  border-left-color: var(--jc);
+}
+
+/* clash: two commitments overlap — loud, red, actionable */
+.shift.clash {
+  outline: 2px solid var(--crit); outline-offset: -1px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--crit) 18%, transparent);
+}
+.clash-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: .66rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase;
+  color: #fff; background: var(--crit); border-radius: 99px; padding: 2px 8px;
+}
+.shift[data-edit] { cursor: pointer; transition: filter .15s; }
+.shift[data-edit]:hover { filter: brightness(1.05); }
+.tap-hint { font-size: .68rem; color: var(--ink-3); font-weight: 550; }
+
+/* ── chart ─────────────────────────────────────────────────── */
+.chart-card {
+  margin-top: 16px; background: var(--card); border-radius: 20px;
+  padding: 15px 16px 12px; box-shadow: var(--shadow);
+}
+.chart-card h3 { font-size: .95rem; letter-spacing: -.01em; }
+.chart-sub { font-size: .72rem; color: var(--ink-3); font-weight: 550; margin-top: 1px; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 5px 12px; margin: 9px 0 4px; }
+.lchip { display: inline-flex; align-items: center; gap: 6px; font-size: .74rem; font-weight: 650; color: var(--ink-2); }
+.lchip i { width: 9px; height: 9px; border-radius: 3px; }
+#chart svg { display: block; width: 100%; height: auto; }
+#chart .col-hit { cursor: pointer; }
+.chart-info {
+  font-size: .78rem; font-weight: 600; color: var(--ink-2);
+  padding: 7px 10px; margin-top: 4px; border-radius: 10px;
+  background: var(--card-2); min-height: 1.4em;
+}
+.chart-info b { color: var(--ink); }
+
+.btn-del { flex: .8; background: color-mix(in srgb, var(--crit) 13%, transparent); color: var(--crit-text); }
+.btn-save.danger { background: var(--crit); color: #fff; }
+
+/* ── insights: donut + nights + hour-by-hour map ───────────── */
+.ins-grid { display: grid; gap: 14px; margin-top: 10px; }
+@media (min-width: 720px) { .ins-grid { grid-template-columns: 300px 1fr; align-items: start; } }
+.donut-wrap { display: flex; align-items: center; gap: 12px; }
+#donut { flex: none; }
+.ins-legend { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ins-legend .li { display: flex; align-items: center; gap: 7px; font-size: .76rem; font-weight: 600; color: var(--ink-2); }
+.ins-legend .li i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.ins-legend .li b { color: var(--ink); margin-left: auto; padding-left: 8px; font-variant-numeric: tabular-nums; }
+.nights { display: flex; gap: 5px; margin-bottom: 10px; }
+.nt {
+  flex: 1; text-align: center; border-radius: 10px; padding: 5px 2px 6px;
+  font-size: .62rem; font-weight: 700; color: var(--ink-2); line-height: 1.5;
+}
+.nt .d { display: block; font-size: .72rem; color: var(--ink); }
+.nt.home { background: color-mix(in srgb, var(--good) 14%, transparent); }
+.nt.home .s { color: var(--good-text); }
+.nt.onsite { background: color-mix(in srgb, var(--job-0) 16%, transparent); }
+.nt.onsite .s { color: var(--job-0); }
+.nt.working { background: color-mix(in srgb, var(--night) 18%, transparent); }
+.nt.working .s { color: var(--night); filter: brightness(.85); }
+:root[data-theme="dark"] .nt.working .s { filter: none; }
+#timemap svg { display: block; width: 100%; height: auto; }
+
+@keyframes pulse-save {
+  0% { box-shadow: var(--shadow), 0 0 0 0 color-mix(in srgb, var(--good) 55%, transparent); }
+  100% { box-shadow: var(--shadow), 0 0 0 14px transparent; }
+}
+.day.saved { animation: pulse-save .7s ease-out; }
+
+/* ── footer / backup ───────────────────────────────────────── */
+.backup {
+  margin-top: 18px; background: var(--card-2); border-radius: 16px;
+  padding: 13px 15px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  box-shadow: 0 0 0 1px var(--ring);
+}
+.backup .note { font-size: .74rem; color: var(--ink-2); flex: 1 1 180px; min-width: 0; }
+.backup .note b { color: var(--ink); }
+.backup button {
+  height: 36px; padding: 0 14px; border-radius: 10px; font-size: .8rem; font-weight: 700;
+  background: var(--card); box-shadow: 0 0 0 1px var(--ring);
+}
+.backup button.primary { background: var(--ink); color: var(--bg); box-shadow: none; }
+
+/* ── FAB ───────────────────────────────────────────────────── */
+.fab {
+  position: fixed; right: max(16px, env(safe-area-inset-right));
+  bottom: calc(74px + env(safe-area-inset-bottom)); z-index: 25;
+  width: 56px; height: 56px; border-radius: 18px;
+  background: var(--ink); color: var(--bg); font-size: 1.7rem; font-weight: 600;
+  display: grid; place-items: center;
+  box-shadow: 0 8px 24px -6px rgba(0,0,0,.35);
+  transition: transform .15s cubic-bezier(.2,.7,.3,1.4);
+}
+.fab:active { transform: scale(.9); }
+@media (min-width: 880px) { .fab { display: none; } }
+body:not([data-view="week"]) .fab { display: none; }
+
+/* ── app shell: top bar, tab bar / sidebar, views ──────────── */
+.topbar {
+  display: flex; align-items: center; gap: 10px;
+  max-width: 980px; margin: 0 auto;
+  padding: calc(12px + env(safe-area-inset-top)) 4px 2px;
+}
+.brand { font-weight: 800; font-size: 1.05rem; letter-spacing: -.02em; display: flex; align-items: center; gap: 9px; }
+.brand .logo {
+  width: 27px; height: 27px; border-radius: 9px; color: #fff; font-size: .78rem;
+  background: linear-gradient(135deg, var(--job-0), var(--job-1));
+  display: grid; place-items: center;
+}
+.avatar-btn {
+  margin-left: auto; width: 38px; height: 38px; border-radius: 50%; overflow: hidden; flex: none;
+  background: color-mix(in srgb, var(--job-0) 16%, var(--card));
+  color: var(--job-0); font-weight: 800; font-size: .82rem;
+  display: grid; place-items: center; box-shadow: 0 0 0 1px var(--ring);
+}
+.avatar-btn img, .avatar-big img { width: 100%; height: 100%; object-fit: cover; }
+.view[hidden] { display: none; }
+
+.tabbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+  display: flex; justify-content: space-around;
+  background: color-mix(in srgb, var(--card) 90%, transparent);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border-top: 1px solid var(--line);
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+}
+.tab {
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  font-size: .64rem; font-weight: 700; color: var(--ink-3);
+  padding: 5px 16px; border-radius: 12px; transition: color .2s, background .2s;
+}
+.tab .ic { font-size: 1.15rem; line-height: 1.15; }
+.tab.active { color: var(--job-0); background: color-mix(in srgb, var(--job-0) 10%, transparent); }
+@media (min-width: 880px) {
+  .tabbar {
+    top: 0; bottom: 0; right: auto; width: 88px;
+    flex-direction: column; justify-content: flex-start; gap: 8px;
+    padding: 86px 10px 10px; border-top: 0; border-right: 1px solid var(--line);
+  }
+  body { padding-left: 104px; }
+}
+
+/* ── Me / Money / Rota views ───────────────────────────────── */
+.me-card { background: var(--card); border-radius: 18px; padding: 15px 16px; box-shadow: var(--shadow); margin-bottom: 12px; }
+.me-card h3 { font-size: .95rem; letter-spacing: -.01em; margin-bottom: 4px; }
+.me-card .chart-sub { margin-bottom: 10px; }
+.profile-row { display: flex; align-items: center; gap: 14px; }
+.avatar-big {
+  width: 64px; height: 64px; border-radius: 50%; overflow: hidden; flex: none; cursor: pointer;
+  background: color-mix(in srgb, var(--job-0) 16%, var(--card));
+  color: var(--job-0); font-weight: 800; font-size: 1.3rem;
+  display: grid; place-items: center; box-shadow: 0 0 0 1px var(--ring);
+}
+.emp-line { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); }
+.emp-line:first-child { border-top: 0; }
+.emp-line .nm { font-weight: 650; font-size: .88rem; flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.emp-line .nm i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.rate-in { display: flex; align-items: center; gap: 5px; font-size: .85rem; color: var(--ink-3); font-weight: 650; }
+.rate-in input { width: 84px; height: 38px; padding: 0 10px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--card-2); color: var(--ink); font: inherit; font-weight: 600; }
+.hint { font-size: .74rem; color: var(--ink-3); margin-top: 8px; line-height: 1.5; }
+.mtable { width: 100%; border-collapse: collapse; font-size: .86rem; }
+.mtable th { text-align: left; font-size: .68rem; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); padding: 6px 8px; }
+.mtable td { padding: 8px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.mtable .r { text-align: right; }
+.mtable td.tot { font-weight: 750; }
+.rota-wrap { overflow-x: auto; }
+.rota-grid { display: grid; grid-template-columns: auto repeat(7, minmax(58px, 1fr)); gap: 3px; font-size: .62rem; min-width: 520px; }
+.rota-grid .hd { font-weight: 800; color: var(--ink-3); text-transform: uppercase; padding: 4px 2px; text-align: center; }
+.rota-grid .wk { font-weight: 800; color: var(--ink-3); font-size: .66rem; display: flex; align-items: center; padding-right: 5px; }
+.rota-cell { border-radius: 7px; padding: 5px 3px; text-align: center; font-weight: 650; background: var(--card-2); color: var(--ink-3); }
+.rota-cell.on { background: color-mix(in srgb, var(--job-0) 13%, var(--card)); color: var(--ink); }
+.rota-cell.si { outline: 1.5px dashed color-mix(in srgb, var(--job-0) 50%, transparent); outline-offset: -1.5px; }
+.rota-cell.prov { outline: 1.5px dashed color-mix(in srgb, var(--warn-raw) 75%, transparent); outline-offset: -1.5px; }
+.danger-btn {
+  height: 40px; padding: 0 14px; border-radius: 10px; font-size: .82rem; font-weight: 700;
+  background: color-mix(in srgb, var(--crit) 12%, transparent); color: var(--crit-text);
+}
+
+/* ── dialog / bottom sheet ─────────────────────────────────── */
+dialog {
+  border: 0; padding: 0; background: transparent; max-width: none; max-height: none;
+  width: 100%; margin: auto 0 0; color: var(--ink);
+}
+dialog::backdrop { background: rgba(10,8,14,.45); backdrop-filter: blur(2px); }
+.sheet {
+  background: var(--card); width: 100%; max-width: 420px;
+  margin: 0 auto; border-radius: 22px 22px 0 0;
+  padding: 8px 18px calc(18px + env(safe-area-inset-bottom));
+  animation: sheet-up .3s cubic-bezier(.2,.7,.3,1);
+}
+@keyframes sheet-up { from { transform: translateY(40px); opacity: .5; } to { transform: none; opacity: 1; } }
+@media (min-width: 640px) {
+  dialog { margin: auto; width: fit-content; }
+  .sheet { width: 420px; border-radius: 22px; padding-bottom: 18px; }
+}
+.grab { width: 38px; height: 4px; border-radius: 2px; background: var(--line); margin: 4px auto 12px; }
+@media (min-width: 640px) { .grab { display: none; } }
+.sheet h2 { font-size: 1.1rem; letter-spacing: -.01em; margin-bottom: 2px; }
+.sheet .win-hint { font-size: .78rem; color: var(--good-text); font-weight: 650; margin-bottom: 12px; min-height: 1.2em; }
+.sheet .win-hint.na { color: var(--ink-3); }
+.frow { display: flex; gap: 10px; margin-bottom: 10px; }
+.field { flex: 1; min-width: 0; }
+.field label { display: block; font-size: .7rem; font-weight: 750; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 4px; }
+.field input {
+  width: 100%; height: 44px; padding: 0 12px; border-radius: 12px;
+  border: 1.5px solid var(--line); background: var(--card-2); color: var(--ink);
+  font: inherit; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.field input:focus { border-color: var(--job-3); outline: none; }
+.emp-row { display: flex; gap: 6px; align-items: center; }
+.emp-dot { width: 14px; height: 14px; border-radius: 50%; flex: none; background: var(--job-1); transition: background .2s; }
+.verdict {
+  border-radius: 12px; padding: 10px 12px; font-size: .84rem; font-weight: 600;
+  margin: 2px 0 12px; display: none; animation: rise .25s ease;
+}
+.verdict.show { display: block; }
+.verdict.ok { background: color-mix(in srgb, var(--good) 12%, transparent); color: var(--good-text); }
+.verdict.warn { background: color-mix(in srgb, var(--warn-raw) 16%, transparent); color: var(--warn); }
+.verdict.block { background: color-mix(in srgb, var(--crit) 13%, transparent); color: var(--crit-text); }
+.verdict ul { margin: 4px 0 0 18px; }
+.sheet-actions { display: flex; gap: 10px; }
+.sheet-actions button {
+  flex: 1; height: 48px; border-radius: 14px; font-weight: 750; font-size: .95rem;
+  transition: transform .12s ease, background .2s, color .2s;
+}
+.sheet-actions button:active { transform: scale(.97); }
+.btn-cancel { background: var(--card-2); box-shadow: 0 0 0 1px var(--ring); }
+.btn-save { background: var(--ink); color: var(--bg); }
+.btn-save[disabled] { opacity: .35; cursor: default; }
+.btn-save.confirm { background: var(--warn-raw); color: #241a00; }
+
+/* toast */
+.toast {
+  position: fixed; left: 50%; bottom: calc(88px + env(safe-area-inset-bottom));
+  transform: translate(-50%, 20px); z-index: 40; opacity: 0; pointer-events: none;
+  background: var(--ink); color: var(--bg); font-size: .85rem; font-weight: 650;
+  padding: 10px 18px; border-radius: 99px; white-space: nowrap;
+  transition: opacity .25s, transform .25s cubic-bezier(.2,.7,.3,1.2);
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+.pre-anchor {
+  text-align: center; color: var(--ink-2); font-size: .85rem; font-weight: 550;
+  padding: 8px 0 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="brand" style="text-transform:uppercase;letter-spacing:.04em;font-size:.95rem"><span class="logo">▦</span> Dumebi's Workflow</div>
+  <button class="avatar-btn" id="avatarTop" aria-label="Profile & settings">👤</button>
+</div>
+<div class="wrap">
+<div class="view" id="view-week">
+  <header>
+    <div class="head-row">
+      <button class="nav-btn" id="prevBtn" aria-label="Previous week">‹</button>
+      <div class="week-title">
+        <h1 id="weekLabel">—</h1>
+        <span class="cycle" id="cycleLabel"></span>
+      </div>
+      <button class="nav-btn" id="nextBtn" aria-label="Next week">›</button>
+      <button class="pill-btn" id="todayBtn">Today</button>
+      <button class="nav-btn" id="themeBtn" aria-label="Toggle theme">◐</button>
+    </div>
+  </header>
+
+  <main id="week">
+    <div class="headline">
+      <div class="hero">
+        <div class="big"><span id="freeH">—</span><small>h</small></div>
+        <div class="sub">free for you this week</div>
+      </div>
+      <div class="pick-tile">
+        <div class="big" id="pickN">—</div>
+        <div class="sub" id="pickSub">pickable days</div>
+      </div>
+    </div>
+    <div class="statbar" id="statbar"></div>
+    <section class="chart-card" style="margin:0 0 12px">
+      <h3>This week, hour by hour</h3>
+      <div class="chart-sub">green = yours · solid colour = working · faded = asleep on site · shaded columns = night</div>
+      <div class="ins-grid">
+        <div class="donut-wrap">
+          <div id="donut"></div>
+          <div class="ins-legend" id="donutLegend"></div>
+        </div>
+        <div>
+          <div class="nights" id="nightsRow"></div>
+          <div id="timemap"></div>
+        </div>
+      </div>
+    </section>
+    <div class="days" id="days"></div>
+    <section class="chart-card">
+      <h3>Working hours by week</h3>
+      <div class="chart-sub">six weeks from this one · dashed line = 37.5h contract · tap a bar for the breakdown</div>
+      <div class="chart-legend" id="chartLegend"></div>
+      <div id="chart"></div>
+      <div class="chart-info" id="chartInfo"></div>
+    </section>
+  </main>
+</div><!-- /view-week -->
+
+<div class="view" id="view-money" hidden>
+  <section class="me-card">
+    <h3>Estimated earnings</h3>
+    <div class="chart-sub">working hours × hourly rate, six weeks from this week — set rates in the Me tab</div>
+    <div id="moneyBody"></div>
+  </section>
+</div>
+
+<div class="view" id="view-rota" hidden>
+  <section class="me-card">
+    <h3>6-week rota · Grace Eyre</h3>
+    <div class="chart-sub">anchor Monday <span id="rotaAnchor"></span> · dashed = sleep-in · amber = provisional</div>
+    <div class="rota-wrap"><div class="rota-grid" id="rotaGrid"></div></div>
+    <div class="hint">When a new rota is issued, this template gets replaced — in-app editing is coming next; for now send the new rota table to Claude and it updates the file (your bank shifts are untouched).</div>
+  </section>
+</div>
+
+<div class="view" id="view-me" hidden>
+  <section class="me-card">
+    <div class="profile-row">
+      <div class="avatar-big" id="avatarBig" title="Tap to set a photo">👤</div>
+      <div class="field" style="flex:1">
+        <label for="meName">Your name</label>
+        <input type="text" id="meName" placeholder="e.g. Dumebi" autocomplete="off">
+      </div>
+      <input type="file" id="photoFile" accept="image/*" hidden>
+    </div>
+    <div class="hint">Photo and name stay on this device only.</div>
+  </section>
+  <section class="me-card">
+    <h3>Preferences</h3>
+    <div class="emp-line">
+      <span class="nm">Minimum rest between shifts</span>
+      <span class="rate-in"><input type="number" id="meRest" min="0" max="16" step="0.5" inputmode="decimal"> h</span>
+    </div>
+    <div class="hint">0 = off (no rest warnings, free windows run right up to your shifts). Set 11 for the UK working-time guidance.</div>
+  </section>
+  <section class="me-card">
+    <h3>Jobs & rates</h3>
+    <div class="chart-sub">rates power the Money tab · each job keeps its colour</div>
+    <div id="empRows"></div>
+    <div class="hint">Working hours × rate. Sleep-in flat rates aren't counted yet.</div>
+  </section>
+  <div class="backup">
+    <div class="note"><b>Back up your bank shifts.</b> They live only in this browser — export a JSON copy now and then. <span id="backupMeta"></span></div>
+    <button class="primary" id="exportBtn">Export JSON</button>
+    <button id="importBtn">Import file</button>
+    <button id="pasteBtn">Paste shifts</button>
+    <input type="file" id="importFile" accept="application/json,.json,text/calendar,.ics" hidden>
+  </div>
+  <section class="me-card" style="margin-top:12px">
+    <h3>Danger zone</h3>
+    <button class="danger-btn" id="wipeBtn">Delete all bank shifts</button>
+    <div class="hint">Removes every bank shift from this device. The rota is untouched. Export first.</div>
+  </section>
+</div>
+</div><!-- /wrap -->
+
+<nav class="tabbar">
+  <button class="tab active" data-nav="week"><span class="ic">▤</span>Week</button>
+  <button class="tab" data-nav="money"><span class="ic">£</span>Money</button>
+  <button class="tab" data-nav="rota"><span class="ic">⟳</span>Rota</button>
+  <button class="tab" data-nav="me"><span class="ic">◍</span>Me</button>
+</nav>
+
+<button class="fab" id="fabBtn" aria-label="Add bank shift">+</button>
+<div class="toast" id="toast"></div>
+
+<dialog id="pasteDlg">
+  <div class="sheet">
+    <div class="grab"></div>
+    <h2>Paste shifts in bulk</h2>
+    <div class="chart-sub" style="margin:2px 0 10px">One shift per line: <b>date start-end employer</b> (employer optional).<br>
+    Dates like <code>2026-08-11</code>, <code>11/8/2026</code> or <code>11/8</code> all work. End earlier than start = finishes next day.</div>
+    <div class="field" style="margin-bottom:10px">
+      <label for="pasteText">Shifts</label>
+      <textarea id="pasteText" rows="7" placeholder="11/8 21:30-08:30 B&amp;H City Council&#10;12/8 21:30-08:30&#10;2026-08-17 21:30-08:30" style="width:100%;border:1.5px solid var(--line);border-radius:12px;background:var(--card-2);color:var(--ink);font:inherit;font-size:.86rem;padding:10px 12px;resize:vertical"></textarea>
+    </div>
+    <div class="verdict" id="pasteVerdict" role="status"></div>
+    <div class="sheet-actions">
+      <button type="button" class="btn-cancel" id="pasteCancel">Cancel</button>
+      <button type="button" class="btn-save" id="pasteSave" disabled>Add shifts</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="addDlg">
+  <form class="sheet" method="dialog" id="addForm">
+    <div class="grab"></div>
+    <h2>Add bank shift</h2>
+    <div class="win-hint" id="winHint"></div>
+    <div class="frow">
+      <div class="field" style="flex:1.6">
+        <label for="fDate">Date</label>
+        <input type="date" id="fDate" required style="font-size:.92rem;padding:0 8px">
+      </div>
+      <div class="field" style="flex:2">
+        <label for="fJob">Employer</label>
+        <div class="emp-row">
+          <span class="emp-dot" id="empDot"></span>
+          <input type="text" id="fJob" list="empList" placeholder="e.g. Southdown" required autocomplete="off">
+          <datalist id="empList"></datalist>
+        </div>
+      </div>
+    </div>
+    <div class="frow">
+      <div class="field">
+        <label for="fStart">Start</label>
+        <input type="time" id="fStart" required>
+      </div>
+      <div class="field">
+        <label for="fEnd">End <span style="text-transform:none;font-weight:550">(earlier = next day)</span></label>
+        <input type="time" id="fEnd" required>
+      </div>
+    </div>
+    <div class="verdict" id="verdict" role="status"></div>
+    <div class="sheet-actions">
+      <button type="button" class="btn-cancel" id="cancelBtn">Cancel</button>
+      <button type="button" class="btn-del" id="delBtn" hidden>Delete</button>
+      <button type="submit" class="btn-save" id="saveBtn">Save shift</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+/* ════════════════════════════════════════════════════════════════
+   PURE CALCULATION CORE — test-covered (47-case suite). Do not edit.
+   All times are absolute minutes since the rota anchor (anchor
+   Monday 00:00 = minute 0); days are integer indices since anchor.
+   ════════════════════════════════════════════════════════════════ */
+const CALC = (() => {
+  const DAY = 1440;                 // minutes per day
+  const PICKABLE_MIN = 4 * 60;      // a pickable day fits >= 4h
+  const SLEEPIN_WAKE = 7 * 60;      // sleep-ins always end at next day 07:00
+  // restMin (minutes) is now a parameter on pickableWindow / validateBank /
+  // weekStats: 0 disables the rest rule entirely.
+
+  function makeDateMath(anchorISO) {
+    const [ay, am, ad] = anchorISO.split('-').map(Number);
+    const anchorUTC = Date.UTC(ay, am - 1, ad);
+    return {
+      isoToDay(iso) {
+        const [y, m, d] = iso.split('-').map(Number);
+        return Math.round((Date.UTC(y, m - 1, d) - anchorUTC) / 86400000);
+      },
+      dayToISO(day) {
+        return new Date(anchorUTC + day * 86400000).toISOString().slice(0, 10);
+      },
+    };
+  }
+
+  const hmToMin = hm => {
+    const [h, m] = hm.split(':').map(Number);
+    return h * 60 + m;
+  };
+
+  const minToHM = abs => {
+    const m = ((abs % DAY) + DAY) % DAY;
+    return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  };
+
+  const cycleWeek = (day, cycleWeeks) => ((Math.floor(day / 7) % cycleWeeks) + cycleWeeks) % cycleWeeks;
+  const weekStartOf = day => Math.floor(day / 7) * 7;
+
+  function expandRota(template, dm, fromDay, toDay) {
+    const out = [];
+    const start = Math.max(0, fromDay);
+    for (let d = start; d < toDay; d++) {
+      const wk = cycleWeek(d, template.weeks.length);
+      const cell = template.weeks[wk][((d % 7) + 7) % 7];
+      if (!cell) continue;
+      const s = d * DAY + hmToMin(cell.start);
+      let e = d * DAY + hmToMin(cell.end);
+      if (e <= s) e += DAY;
+      out.push({
+        id: 'rota-' + d,
+        job: template.job,
+        date: dm.dayToISO(d),
+        start: s,
+        end: e,
+        occupiedEnd: cell.sleepIn ? (d + 1) * DAY + SLEEPIN_WAKE : e,
+        sleepIn: !!cell.sleepIn,
+        provisional: !!cell.provisional,
+        note: cell.note || null,
+        source: 'rota',
+      });
+    }
+    return out;
+  }
+
+  function bankInstance(dm, { id, job, date, start, end }) {
+    const d = dm.isoToDay(date);
+    const s = d * DAY + hmToMin(start);
+    let e = d * DAY + hmToMin(end);
+    if (e <= s) e += DAY;
+    return {
+      id, job, date,
+      start: s, end: e, occupiedEnd: e,
+      sleepIn: false, provisional: false, note: null,
+      source: 'bank',
+    };
+  }
+
+  const overlaps = (aS, aE, bS, bE) => aS < bE && bS < aE;
+
+  const fmtHours = mins => {
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return m === 0 ? `${h}h` : `${h}h ${m}m`;
+  };
+
+  function pickableWindow(day, commitments, restMin = 0) {
+    const dayStart = day * DAY, dayEnd = (day + 1) * DAY;
+    for (const c of commitments) {
+      if (overlaps(c.start, c.end, dayStart, dayEnd)) return { state: 'working' };
+    }
+    let prevEnd = -Infinity, nextStart = Infinity;
+    for (const c of commitments) {
+      if (c.start < dayStart && c.occupiedEnd > prevEnd) prevEnd = c.occupiedEnd;
+      if (c.start >= dayEnd && c.start < nextStart) nextStart = c.start;
+    }
+    const earliest = Math.max(dayStart, prevEnd === -Infinity ? dayStart : prevEnd + restMin);
+    const latest = Math.min(dayEnd, nextStart === Infinity ? dayEnd : nextStart - restMin);
+    const window = latest - earliest;
+    return {
+      state: window >= PICKABLE_MIN ? 'pickable' : 'rest',
+      earliest, latest, window,
+    };
+  }
+
+  function validateBank(candidate, commitments, restMin = 0) {
+    const hard = [], warnings = [];
+    for (const c of commitments) {
+      if (c.id === candidate.id) continue;
+      if (overlaps(candidate.start, candidate.occupiedEnd, c.start, c.occupiedEnd)) {
+        hard.push({
+          job: c.job, date: c.date, sleepIn: c.sleepIn,
+          message: c.sleepIn && candidate.start >= c.end
+            ? `Overlaps the sleep-in overnight at ${c.job} (occupied until ${minToHM(c.occupiedEnd)})`
+            : `Overlaps ${c.job} ${minToHM(c.start)}–${minToHM(c.end)} on ${c.date}`,
+        });
+      }
+    }
+    if (hard.length === 0 && restMin > 0) {
+      for (const c of commitments) {
+        if (c.id === candidate.id) continue;
+        let gap = null, side = null;
+        if (c.start >= candidate.occupiedEnd) { gap = c.start - candidate.occupiedEnd; side = 'before'; }
+        else if (candidate.start >= c.occupiedEnd) { gap = candidate.start - c.occupiedEnd; side = 'after'; }
+        if (gap !== null && gap < restMin) {
+          warnings.push({
+            job: c.job, gap, side,
+            message: `Only ${fmtHours(gap)} rest ${side} ${c.job}`,
+          });
+        }
+      }
+      warnings.sort((a, b) => a.gap - b.gap);
+    }
+    return { ok: hard.length === 0, hard, warnings };
+  }
+
+  function weekStats(weekStart, commitments, dm, restMin = 0) {
+    const wS = weekStart * DAY, wE = (weekStart + 7) * DAY;
+    let waking = 0, committed = 0, provisional = 0;
+    for (const c of commitments) {
+      const d = dm.isoToDay(c.date);
+      if (d >= weekStart && d < weekStart + 7) {
+        waking += c.end - c.start;
+        if (c.provisional) provisional++;
+      }
+      const clip = Math.min(c.occupiedEnd, wE) - Math.max(c.start, wS);
+      if (clip > 0) committed += clip;
+    }
+    let pickableDays = 0;
+    const days = [];
+    for (let d = weekStart; d < weekStart + 7; d++) {
+      const w = pickableWindow(d, commitments, restMin);
+      days.push(w);
+      if (w.state === 'pickable') pickableDays++;
+    }
+    return {
+      waking: waking / 60,
+      committed: committed / 60,
+      free: 168 - committed / 60,
+      pickableDays,
+      provisional,
+      days,
+    };
+  }
+
+  return {
+    DAY, PICKABLE_MIN, SLEEPIN_WAKE,
+    makeDateMath, hmToMin, minToHM, cycleWeek, weekStartOf,
+    expandRota, bankInstance, pickableWindow, validateBank, weekStats,
+    fmtHours,
+  };
+})();
+
+/* ════════════════════════════════════════════════════════════════
+   APP — state, persistence, rendering, interactions
+   ════════════════════════════════════════════════════════════════ */
+(() => {
+  const dm = CALC.makeDateMath(ROTA.anchor);
+  const $ = id => document.getElementById(id);
+  const DOW = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const CYCLE = ROTA.weeks.length;
+  const BANK_SLOTS = 4; // job-1 .. job-4
+
+  // ---- persistence (localStorage can be evicted on file:// — export exists for that) ----
+  const KEY = 'shiftdash.v1';
+  const load = () => {
+    try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
+  };
+  const persist = () => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({
+        bank: state.bank, employers: state.employers,
+        lastEmployer: state.lastEmployer, theme: state.theme,
+        lastExport: state.lastExport,
+        lastStart: state.lastStart, lastEnd: state.lastEnd,
+        profile: state.profile, rates: state.rates, settings: state.settings,
+      }));
+    } catch {}
+  };
+
+  const saved = load();
+  const state = {
+    // raw {id, job, date, start:"HH:MM", end:"HH:MM"} — seeded on first run
+    bank: Array.isArray(saved.bank) ? saved.bank : INITIAL_BANK.map(b => ({ ...b })),
+    employers: Array.isArray(saved.employers) ? saved.employers : [],
+    lastEmployer: saved.lastEmployer || 'B&H City Council',
+    lastStart: saved.lastStart || '', lastEnd: saved.lastEnd || '',
+    theme: saved.theme || 'auto',
+    lastExport: saved.lastExport || null,
+    profile: saved.profile || { name: '', photo: null },
+    rates: saved.rates || { 'B&H City Council': 14.13 },
+    settings: saved.settings || { restHours: SETTINGS.restHours },
+    weekStart: 0,
+    editing: null,   // bank shift id while the sheet edits an existing shift
+    armed: false,    // second-confirmation state (clash / short-rest)
+  };
+  let RESTMIN = Math.max(0, (+state.settings.restHours || 0) * 60);
+  // known bank employers are always available to pick, even before their first shift
+  if (!state.employers.includes('NHS Bank')) state.employers.push('NHS Bank');
+  if (!(+state.rates['NHS Bank'] > 0)) state.rates['NHS Bank'] = 13.13;
+  delete state.rates[ROTA.job]; // the rota job is salaried monthly, not hourly
+  persist();
+
+  const todayDay = () => {
+    const n = new Date();
+    return dm.isoToDay(`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`);
+  };
+  // weeks before the rota anchor are viewable if bank shifts exist there
+  const minWeek = () => Math.min(0, ...state.bank.map(b => CALC.weekStartOf(dm.isoToDay(b.date))));
+  state.weekStart = Math.max(minWeek(), CALC.weekStartOf(todayDay()));
+
+  // ---- job colors: rota = slot 0, bank employers by first-use order ----
+  const jobSlot = job => {
+    if (job === ROTA.job) return 0;
+    let i = state.employers.indexOf(job);
+    if (i === -1) { i = state.employers.length; state.employers.push(job); persist(); }
+    return 1 + (i % BANK_SLOTS);
+  };
+
+  const bankInstances = () => state.bank.map(b => CALC.bankInstance(dm, b));
+  const commitmentsAround = (fromDay, toDay) =>
+    CALC.expandRota(ROTA, dm, fromDay, toDay)
+      .concat(bankInstances().filter(s => {
+        const d = dm.isoToDay(s.date);
+        return d >= fromDay - 2 && d < toDay + 1;
+      }));
+
+  const fmtH = h => (Math.round(h * 10) / 10).toString();
+  const hm = CALC.minToHM;
+
+  // ---- rendering ----
+  let animDir = 'in';
+  function render() {
+    const ws = state.weekStart;
+    const ctx = commitmentsAround(ws - 8, ws + 15);
+    const stats = CALC.weekStats(ws, ctx, dm, RESTMIN);
+    const tDay = todayDay();
+
+    // header
+    const a = dm.dayToISO(ws).split('-').map(Number), b = dm.dayToISO(ws + 6).split('-').map(Number);
+    $('weekLabel').textContent = a[1] === b[1]
+      ? `${a[2]}–${b[2]} ${MONTHS[b[1]-1]} ${b[0]}`
+      : `${a[2]} ${MONTHS[a[1]-1]} – ${b[2]} ${MONTHS[b[1]-1]} ${b[0]}`;
+    if (ws < 0) {
+      $('cycleLabel').textContent = 'Before the rota starts';
+    } else {
+      const cw = CALC.cycleWeek(ws, CYCLE);
+      $('cycleLabel').innerHTML = `Rota week ${cw + 1} of ${CYCLE} <span class="cycle-dots">` +
+        Array.from({length: CYCLE}, (_, i) => `<i class="${i === cw ? 'on' : ''}"></i>`).join('') + '</span>';
+    }
+    $('prevBtn').disabled = ws <= minWeek();
+
+    // headline
+    $('freeH').textContent = fmtH(stats.free);
+    $('pickN').textContent = stats.pickableDays;
+    $('pickN').classList.toggle('zero', stats.pickableDays === 0);
+    $('pickSub').textContent = stats.pickableDays === 1 ? 'pickable day' : 'pickable days';
+
+    // secondary stats
+    let cycleWaking = 0;
+    const cycleStart = Math.floor(ws / 7 / CYCLE) * CYCLE * 7;
+    for (let w = 0; w < CYCLE; w++) {
+      const cs = cycleStart + w * 7;
+      cycleWaking += CALC.weekStats(cs, CALC.expandRota(ROTA, dm, cs - 8, cs + 15), dm).waking;
+    }
+    const chips = [
+      `<span class="chip">Working <b>${fmtH(stats.waking)}h</b></span>`,
+      `<span class="chip">Committed incl. sleep-ins <b>${fmtH(stats.committed)}h</b></span>`,
+    ];
+    if (ws >= 0)
+      chips.push(`<span class="chip">Cycle avg <b>${fmtH(cycleWaking / CYCLE)}h</b> / ${fmtH(ROTA.contractWeeklyHours)}h contract</span>`);
+    if (stats.provisional > 0)
+      chips.push(`<span class="chip prov">⚠ ${stats.provisional} provisional</span>`);
+    $('statbar').innerHTML = chips.join('');
+
+    // days
+    const days = $('days');
+    days.innerHTML = '';
+    for (let d = ws; d < ws + 7; d++) {
+      days.appendChild(renderDay(d, ctx, tDay));
+    }
+    days.className = 'days anim-' + (animDir === 'left' ? 'l' : animDir === 'right' ? 'r' : 'in');
+    animDir = 'in';
+
+    // pre-anchor note
+    document.querySelectorAll('.pre-anchor').forEach(n => n.remove());
+    if (tDay < 0 && ws === 0) {
+      const n = document.createElement('div');
+      n.className = 'pre-anchor';
+      n.textContent = `Rota starts Mon ${a[2]} ${MONTHS[a[1]-1]} — this is Week 1.`;
+      $('week').prepend(n);
+    }
+
+    renderInsights(ws, ctx);
+    renderChart(ws);
+
+    // backup meta
+    $('backupMeta').textContent = state.bank.length
+      ? `${state.bank.length} bank shift${state.bank.length === 1 ? '' : 's'} stored${state.lastExport ? ` · last export ${state.lastExport}` : ' · never exported'}.`
+      : '';
+  }
+
+  function renderDay(d, ctx, tDay) {
+    const iso = dm.dayToISO(d);
+    const [, m, dayNum] = iso.split('-').map(Number);
+    const dow = DOW[((d % 7) + 7) % 7];
+    const dayShifts = ctx.filter(s => dm.isoToDay(s.date) === d).sort((x, y) => x.start - y.start);
+    const overnightIn = ctx.find(s => s.sleepIn && dm.isoToDay(s.date) === d - 1 && s.occupiedEnd > d * CALC.DAY);
+    const win = CALC.pickableWindow(d, ctx, RESTMIN);
+
+    const el = document.createElement('section');
+    el.className = 'day ' + (win.state === 'working' ? 'working' : win.state);
+    el.dataset.date = iso;
+    if (d === tDay) el.classList.add('today');
+
+    let h = `<div class="day-head"><span class="dow">${dow}</span><span class="dnum">${dayNum} ${MONTHS[m-1]}</span>${d === tDay ? '<span class="today-tag">Today</span>' : ''}</div>`;
+
+    if (overnightIn) {
+      h += `<div class="si-cap" style="--jc:var(--job-${jobSlot(overnightIn.job)})"><span class="moon">☾</span> asleep on site until ${hm(overnightIn.occupiedEnd)}</div>`;
+    }
+    // waking shifts from yesterday that run past midnight into this morning
+    for (const s of ctx.filter(s => !s.sleepIn && dm.isoToDay(s.date) === d - 1 && s.end > d * CALC.DAY)) {
+      h += `<div class="si-cap solid" style="--jc:var(--job-${jobSlot(s.job)})">⇠ on shift until ${hm(s.end)} · ${esc(s.job)}</div>`;
+    }
+
+    if (win.state === 'working') {
+      for (const s of dayShifts) {
+        const slot = jobSlot(s.job);
+        const durH = CALC.fmtHours(s.end - s.start);
+        const crossesMidnight = s.end > (d + 1) * CALC.DAY;
+        const clashWith = ctx.find(o => o.id !== s.id && o.start < s.occupiedEnd && s.start < o.occupiedEnd);
+        h += `<div class="shift ${s.provisional ? 'provisional' : ''} ${clashWith ? 'clash' : ''}" ${s.source === 'bank' ? `data-edit="${s.id}"` : ''} style="--jc:var(--job-${slot})">
+          <div class="times">${hm(s.start)}–${hm(s.end)}${crossesMidnight ? ' <span style="font-size:.7em;color:var(--ink-3)">+1d</span>' : ''}</div>
+          <div class="meta"><span class="dot"></span>${esc(s.job)} <span class="dur">· ${durH}</span>
+            ${s.provisional ? `<button type="button" class="prov-btn" data-prov>⚠ provisional</button>` : ''}
+            ${clashWith ? `<span class="clash-pill">⚡ clash</span>` : ''}
+            ${s.source === 'bank' ? `<span class="tap-hint">tap to edit</span>` : ''}
+          </div>
+          ${clashWith ? `<div class="meta" style="margin-top:3px;color:var(--crit-text)">overlaps ${esc(clashWith.job)} ${hm(clashWith.start)}–${hm(clashWith.occupiedEnd)}</div>` : ''}
+          ${s.provisional ? `<div class="prov-note">${esc(s.note || 'Awaiting confirmation')}</div>` : ''}
+          ${s.sleepIn ? `<div class="si-ext"><span class="moon">☾</span> sleep-in · overnight until ${hm(s.occupiedEnd)} <span style="margin-left:auto">↴</span></div>` : ''}
+          ${s.source === 'bank' ? `<button type="button" class="del-btn" data-del="${s.id}" aria-label="Delete shift">✕</button>` : ''}
+        </div>`;
+      }
+    } else {
+      const fullDay = win.earliest === d * CALC.DAY && win.latest === (d + 1) * CALC.DAY;
+      const toMidnight = win.latest === (d + 1) * CALC.DAY;
+      if (win.state === 'pickable') {
+        const detail = fullDay ? 'free all day'
+          : toMidnight ? `free from ${hm(win.earliest)}`
+          : `free ${hm(win.earliest)}–${win.latest % CALC.DAY === 0 ? '24:00' : hm(win.latest)}`;
+        h += `<div class="state-line"><span class="state-pill ok">Pickable</span>
+          <span class="state-detail">${detail}</span>
+          <button type="button" class="add-btn" data-add="${iso}" aria-label="Add bank shift on ${dow} ${dayNum}">+</button></div>`;
+      } else {
+        const detail = win.window > 0 ? `only ${CALC.fmtHours(win.window)} usable` : 'no usable window';
+        h += `<div class="state-line"><span class="state-pill tight">Tight fit</span>
+          <span class="state-detail">${detail}</span></div>`;
+      }
+    }
+
+    el.innerHTML = h;
+    return el;
+  }
+
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  // ---- insights: donut, nights-at-home row, hour-by-hour map ----
+  const ovl = (a1, a2, b1, b2) => Math.max(0, Math.min(a2, b2) - Math.max(a1, b1));
+  const NIGHT_S = 23 * 60, NIGHT_E = 7 * 60; // a "night" runs 23:00–07:00
+
+  function nightStatus(d, ctx) {
+    const ns = d * CALC.DAY + NIGHT_S, ne = (d + 1) * CALC.DAY + NIGHT_E;
+    for (const c of ctx) if (ovl(c.start, c.end, ns, ne) > 0) return { type: 'working', job: c.job };
+    for (const c of ctx) if (c.sleepIn && ovl(c.end, c.occupiedEnd, ns, ne) > 0) return { type: 'onsite', job: c.job };
+    return { type: 'home' };
+  }
+
+  function renderInsights(ws, ctx) {
+    const wS = ws * CALC.DAY, wE = (ws + 7) * CALC.DAY;
+    // clipped waking + sleep-in-overnight intervals inside the week
+    const waking = [], overnight = [];
+    for (const c of ctx) {
+      if (c.start < wE && c.end > wS) waking.push([Math.max(c.start, wS), Math.min(c.end, wE), c.job]);
+      if (c.sleepIn && c.occupiedEnd > wS && c.end < wE)
+        overnight.push([Math.max(c.end, wS), Math.min(c.occupiedEnd, wE), c.job]);
+    }
+    const perJob = {};
+    waking.forEach(([s, e, j]) => perJob[j] = (perJob[j] || 0) + (e - s));
+    const overnightMin = overnight.reduce((a, [s, e]) => a + (e - s), 0);
+    // free intervals = week minus merged occupied; split day/night
+    const merged = [];
+    waking.concat(overnight).map(x => [x[0], x[1]]).sort((a, b) => a[0] - b[0]).forEach(iv => {
+      const last = merged[merged.length - 1];
+      if (last && iv[0] <= last[1]) last[1] = Math.max(last[1], iv[1]); else merged.push([...iv]);
+    });
+    const free = [];
+    let cur = wS;
+    for (const [s, e] of merged) { if (s > cur) free.push([cur, s]); cur = Math.max(cur, e); }
+    if (cur < wE) free.push([cur, wE]);
+    const nightWins = [[wS, wS + NIGHT_E]];
+    for (let d = ws; d < ws + 7; d++) nightWins.push([d * CALC.DAY + NIGHT_S, Math.min((d + 1) * CALC.DAY + NIGHT_E, wE)]);
+    let freeNight = 0, freeDay = 0;
+    for (const [fs, fe] of free) {
+      let n = 0;
+      for (const [a, b] of nightWins) n += ovl(fs, fe, a, b);
+      freeNight += n; freeDay += (fe - fs) - n;
+    }
+
+    // donut
+    const jobs = [ROTA.job, ...state.employers.filter(j => perJob[j])].filter(j => perJob[j]);
+    const segs = [
+      ...jobs.map(j => ({ label: j, min: perJob[j], color: `var(--job-${jobSlot(j)})`, op: 1 })),
+      { label: 'Asleep on site', min: overnightMin, color: 'var(--job-0)', op: .38 },
+      { label: 'Free · daytime', min: freeDay, color: 'var(--good)', op: .9 },
+      { label: 'Free · night', min: freeNight, color: 'var(--good)', op: .4 },
+    ].filter(s => s.min > 0);
+    const SZ = 148, R = 56, SW = 24, C2 = 2 * Math.PI * R;
+    let acc = 0, dsvg = `<svg width="${SZ}" height="${SZ}" viewBox="0 0 ${SZ} ${SZ}" role="img" aria-label="How this week's 168 hours split">`;
+    for (const s of segs) {
+      const f = s.min / (7 * CALC.DAY);
+      const dash = Math.max(0, f * C2 - 2);
+      dsvg += `<circle cx="${SZ/2}" cy="${SZ/2}" r="${R}" fill="none" stroke="${s.color}" stroke-opacity="${s.op}" stroke-width="${SW}" stroke-dasharray="${dash} ${C2 - dash}" stroke-dashoffset="${-acc * C2}" transform="rotate(-90 ${SZ/2} ${SZ/2})"/>`;
+      acc += f;
+    }
+    const freeTotal = (freeDay + freeNight) / 60;
+    dsvg += `<text x="${SZ/2}" y="${SZ/2 - 2}" text-anchor="middle" font-size="24" font-weight="800" fill="var(--ink)">${fmtH(freeTotal)}</text>`;
+    dsvg += `<text x="${SZ/2}" y="${SZ/2 + 16}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--ink-2)">hours free</text></svg>`;
+    $('donut').innerHTML = dsvg;
+    $('donutLegend').innerHTML = segs.map(s =>
+      `<span class="li"><i style="background:${s.color};opacity:${s.op}"></i>${esc(s.label)}<b>${fmtH(s.min / 60)}h</b></span>`).join('');
+
+    // nights-at-home row
+    const tDay = todayDay();
+    $('nightsRow').innerHTML = Array.from({ length: 7 }, (_, i) => {
+      const d = ws + i;
+      const st = nightStatus(d, ctx);
+      const cls = st.type, lab = st.type === 'home' ? '☾ home' : st.type === 'onsite' ? '☾ on site' : '● working';
+      return `<div class="nt ${cls}" title="${st.job ? esc(st.job) : 'free night'}"><span class="d">${DOW[i]}${d === tDay ? '·' : ''}</span><span class="s">${lab}</span></div>`;
+    }).join('');
+
+    // hour-by-hour map
+    const box = $('timemap');
+    const W = Math.max(260, box.clientWidth || 300);
+    const L = 34, T = 14, RH = 15, GAP = 3, RPAD = 4;
+    const H = T + 7 * (RH + GAP) + 4;
+    const plotW = W - L - RPAD;
+    const x = min => L + (min / CALC.DAY) * plotW;
+    let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Hour-by-hour map of the week">`;
+    for (let hh = 0; hh <= 24; hh += 6)
+      svg += `<text x="${x(hh * 60)}" y="${T - 4}" text-anchor="middle" font-size="8.5" fill="var(--ink-3)">${String(hh).padStart(2, '0')}</text>`;
+    for (let i = 0; i < 7; i++) {
+      const d = ws + i, y = T + i * (RH + GAP);
+      svg += `<text x="${L - 5}" y="${y + RH - 4}" text-anchor="end" font-size="9" font-weight="${d === tDay ? 800 : 600}" fill="${d === tDay ? 'var(--ink)' : 'var(--ink-3)'}">${DOW[i]}</text>`;
+      svg += `<rect x="${L}" y="${y}" width="${plotW}" height="${RH}" rx="4" fill="color-mix(in srgb, var(--good) 10%, var(--card-2))"/>`;
+      // night shading 00–07 and 23–24
+      svg += `<rect x="${L}" y="${y}" width="${x(NIGHT_E) - L}" height="${RH}" fill="var(--ink)" opacity=".06"/>`;
+      svg += `<rect x="${x(NIGHT_S)}" y="${y}" width="${x(CALC.DAY) - x(NIGHT_S)}" height="${RH}" fill="var(--ink)" opacity=".06"/>`;
+      const dS = d * CALC.DAY, dE = (d + 1) * CALC.DAY;
+      for (const c of ctx) {
+        const ws1 = Math.max(c.start, dS), we1 = Math.min(c.end, dE);
+        if (we1 > ws1)
+          svg += `<rect x="${x(ws1 - dS)}" y="${y + 1.5}" width="${Math.max(1.5, x(we1 - dS) - x(ws1 - dS))}" height="${RH - 3}" rx="3" fill="var(--job-${jobSlot(c.job)})"/>`;
+        if (c.sleepIn) {
+          const os = Math.max(c.end, dS), oe = Math.min(c.occupiedEnd, dE);
+          if (oe > os)
+            svg += `<rect x="${x(os - dS)}" y="${y + 1.5}" width="${Math.max(1.5, x(oe - dS) - x(os - dS))}" height="${RH - 3}" rx="3" fill="var(--job-${jobSlot(c.job)})" opacity=".38"/>`;
+        }
+      }
+    }
+    for (let hh = 6; hh < 24; hh += 6)
+      svg += `<line x1="${x(hh * 60)}" x2="${x(hh * 60)}" y1="${T}" y2="${H - 4}" stroke="var(--card)" stroke-width="1"/>`;
+    svg += '</svg>';
+    box.innerHTML = svg;
+  }
+
+  // ---- stacked bar chart: waking hours per week, by job ----
+  let chartWeeks = [];
+  function renderChart(ws) {
+    const N = 6;
+    const ctx = commitmentsAround(ws - 8, ws + N * 7 + 8);
+    const jobs = [ROTA.job, ...state.employers.filter(j =>
+      ctx.some(s => s.job === j && dm.isoToDay(s.date) >= ws && dm.isoToDay(s.date) < ws + N * 7))];
+    chartWeeks = [];
+    for (let w = 0; w < N; w++) {
+      const from = ws + w * 7, to = from + 7;
+      const perJob = {};
+      let total = 0;
+      for (const s of ctx) {
+        const d = dm.isoToDay(s.date);
+        if (d < from || d >= to) continue;
+        const h = (s.end - s.start) / 60;
+        perJob[s.job] = (perJob[s.job] || 0) + h;
+        total += h;
+      }
+      chartWeeks.push({ from, perJob, total });
+    }
+
+    $('chartLegend').innerHTML = jobs.map(j =>
+      `<span class="lchip"><i style="background:var(--job-${jobSlot(j)})"></i>${esc(j)}</span>`).join('');
+
+    const box = $('chart');
+    const W = Math.max(280, box.clientWidth || 320), H = 190;
+    const ML = 30, MR = 6, MT = 12, MB = 22;
+    const plotW = W - ML - MR, plotH = H - MT - MB;
+    const yMax = Math.max(40, Math.ceil(Math.max(...chartWeeks.map(x => x.total), ROTA.contractWeeklyHours) / 10) * 10);
+    const yPix = v => MT + plotH - (v / yMax) * plotH;
+    const step = yMax > 60 ? 20 : 10;
+    const colW = plotW / N, barW = Math.min(46, colW * 0.55);
+
+    let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Stacked bar chart of working hours per week by job">`;
+    for (let v = step; v <= yMax; v += step) {
+      svg += `<line x1="${ML}" x2="${W - MR}" y1="${yPix(v)}" y2="${yPix(v)}" stroke="var(--line)" stroke-width="1"/>`;
+      svg += `<text x="${ML - 5}" y="${yPix(v) + 3}" text-anchor="end" font-size="9" fill="var(--ink-3)">${v}</text>`;
+    }
+    svg += `<line x1="${ML}" x2="${W - MR}" y1="${yPix(0)}" y2="${yPix(0)}" stroke="var(--ink-3)" stroke-width="1"/>`;
+
+    chartWeeks.forEach((wk, i) => {
+      const x = ML + i * colW + (colW - barW) / 2;
+      let cum = 0;
+      const segs = jobs.filter(j => wk.perJob[j]);
+      segs.forEach((j, si) => {
+        const v = wk.perJob[j];
+        const y1 = yPix(cum + v), y0 = yPix(cum);
+        const hpx = y0 - y1;
+        const top = si === segs.length - 1;
+        if (top) {
+          const r = Math.min(4, hpx, barW / 2);
+          svg += `<path d="M${x},${y0} L${x},${y1 + r} Q${x},${y1} ${x + r},${y1} L${x + barW - r},${y1} Q${x + barW},${y1} ${x + barW},${y1 + r} L${x + barW},${y0} Z" fill="var(--job-${jobSlot(j)})" stroke="var(--card)" stroke-width="2"/>`;
+        } else {
+          svg += `<rect x="${x}" y="${y1}" width="${barW}" height="${hpx}" fill="var(--job-${jobSlot(j)})" stroke="var(--card)" stroke-width="2"/>`;
+        }
+        cum += v;
+      });
+      if (wk.total > 0)
+        svg += `<text x="${x + barW / 2}" y="${yPix(wk.total) - 5}" text-anchor="middle" font-size="9.5" font-weight="650" fill="var(--ink-2)">${fmtH(wk.total)}</text>`;
+      const [, m, dd] = dm.dayToISO(wk.from).split('-').map(Number);
+      svg += `<text x="${ML + i * colW + colW / 2}" y="${H - 8}" text-anchor="middle" font-size="9.5" font-weight="${i === 0 ? 800 : 550}" fill="${i === 0 ? 'var(--ink)' : 'var(--ink-3)'}">${dd}/${m}</text>`;
+      svg += `<rect class="col-hit" data-wk="${i}" x="${ML + i * colW}" y="${MT}" width="${colW}" height="${plotH + MB}" fill="transparent"/>`;
+    });
+
+    // contract reference line
+    const cy = yPix(ROTA.contractWeeklyHours);
+    svg += `<line x1="${ML}" x2="${W - MR}" y1="${cy}" y2="${cy}" stroke="var(--ink-3)" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+    svg += `<text x="${W - MR}" y="${cy - 4}" text-anchor="end" font-size="9" fill="var(--ink-3)">${fmtH(ROTA.contractWeeklyHours)}h</text>`;
+    svg += '</svg>';
+    box.innerHTML = svg;
+
+    const showWeek = i => {
+      const wk = chartWeeks[i];
+      if (!wk) return;
+      const [, m, dd] = dm.dayToISO(wk.from).split('-').map(Number);
+      const parts = jobs.filter(j => wk.perJob[j]).map(j => `${esc(j)} <b>${fmtH(wk.perJob[j])}h</b>`);
+      $('chartInfo').innerHTML = `Week of ${dd}/${m}: ` + (parts.length ? parts.join(' · ') + ` · total <b>${fmtH(wk.total)}h</b>` : 'no shifts');
+    };
+    box.querySelectorAll('.col-hit').forEach(r => {
+      const i = +r.dataset.wk;
+      r.addEventListener('click', () => showWeek(i));
+      r.addEventListener('mouseenter', () => showWeek(i));
+    });
+    showWeek(0);
+  }
+  let rzTimer;
+  window.addEventListener('resize', () => {
+    clearTimeout(rzTimer);
+    rzTimer = setTimeout(() => {
+      renderChart(state.weekStart);
+      renderInsights(state.weekStart, commitmentsAround(state.weekStart - 8, state.weekStart + 15));
+    }, 150);
+  });
+
+  // ---- delegated day-grid interactions ----
+  $('days').addEventListener('click', e => {
+    const add = e.target.closest('[data-add]');
+    if (add) { openSheet(add.dataset.add); return; }
+    const prov = e.target.closest('[data-prov]');
+    if (prov) {
+      const note = prov.closest('.shift').querySelector('.prov-note');
+      if (note) note.classList.toggle('open');
+      return;
+    }
+    const del = e.target.closest('[data-del]');
+    if (del) {
+      if (del.classList.contains('armed')) {
+        state.bank = state.bank.filter(b => b.id !== del.dataset.del);
+        persist(); render(); toast('Shift deleted');
+      } else {
+        del.classList.add('armed'); del.textContent = 'sure?';
+        setTimeout(() => { del.classList.remove('armed'); del.textContent = '✕'; }, 2500);
+      }
+      return;
+    }
+    const edit = e.target.closest('[data-edit]');
+    if (edit) openSheet(null, edit.dataset.edit);
+  });
+
+  // ---- week navigation ----
+  function go(delta) {
+    const next = state.weekStart + delta * 7;
+    if (next < minWeek()) return;
+    animDir = delta > 0 ? 'left' : 'right';
+    state.weekStart = next;
+    render();
+  }
+  $('prevBtn').onclick = () => go(-1);
+  $('nextBtn').onclick = () => go(1);
+  $('todayBtn').onclick = () => {
+    const ws = Math.max(minWeek(), CALC.weekStartOf(todayDay()));
+    if (ws !== state.weekStart) { animDir = ws > state.weekStart ? 'left' : 'right'; state.weekStart = ws; render(); }
+  };
+  document.addEventListener('keydown', e => {
+    if (e.target.matches('input, textarea')) return;
+    if (document.body.dataset.view !== 'week') return;
+    if (e.key === 'ArrowLeft') go(-1);
+    if (e.key === 'ArrowRight') go(1);
+    if (e.key.toLowerCase() === 't') $('todayBtn').click();
+  });
+  let tx = null, ty = null;
+  $('week').addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, {passive: true});
+  $('week').addEventListener('touchend', e => {
+    if (tx === null) return;
+    const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+    tx = ty = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
+  }, {passive: true});
+
+  // ---- theme ----
+  const applyTheme = () => {
+    if (state.theme === 'auto') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', state.theme);
+    $('themeBtn').textContent = state.theme === 'light' ? '☀' : state.theme === 'dark' ? '☾' : '◐';
+  };
+  $('themeBtn').onclick = () => {
+    state.theme = state.theme === 'auto' ? 'dark' : state.theme === 'dark' ? 'light' : 'auto';
+    persist(); applyTheme();
+    toast(state.theme === 'auto' ? 'Theme: auto' : state.theme === 'dark' ? 'Dark mode' : 'Light mode');
+  };
+  applyTheme();
+
+  // ---- add-shift sheet ----
+  const dlg = $('addDlg');
+
+  function nextPickable(fromDay) {
+    const ctx = commitmentsAround(fromDay - 8, fromDay + 45);
+    for (let d = Math.max(0, fromDay); d < fromDay + 42; d++) {
+      if (CALC.pickableWindow(d, ctx, RESTMIN).state === 'pickable') return d;
+    }
+    return Math.max(0, fromDay);
+  }
+
+  function openSheet(iso, editId = null) {
+    state.editing = editId;
+    const rec = editId ? state.bank.find(b => b.id === editId) : null;
+    if (editId && !rec) return;
+    document.querySelector('.sheet h2').textContent = rec ? 'Edit bank shift' : 'Add bank shift';
+    $('delBtn').hidden = !rec;
+    $('empList').innerHTML = state.employers.map(e => `<option value="${esc(e)}">`).join('');
+    if (rec) {
+      $('fDate').value = rec.date; $('fJob').value = rec.job;
+      $('fStart').value = rec.start; $('fEnd').value = rec.end;
+    } else {
+      const d = dm.isoToDay(iso);
+      const ctx = commitmentsAround(d - 4, d + 5);
+      const win = CALC.pickableWindow(d, ctx, RESTMIN);
+      $('fDate').value = iso;
+      $('fJob').value = state.lastEmployer;
+      const fullDay = win.state !== 'working' && win.earliest === d * CALC.DAY && win.latest === (d + 1) * CALC.DAY;
+      if (fullDay && state.lastStart) {
+        // a wide-open day: suggest your usual shift times instead of 00:00–24:00
+        $('fStart').value = state.lastStart; $('fEnd').value = state.lastEnd;
+      } else if (win.state !== 'working' && win.window > 0) {
+        $('fStart').value = hm(win.earliest);
+        $('fEnd').value = hm(win.latest);   // 24:00 becomes "00:00" = end-next-day, still midnight
+      } else {
+        $('fStart').value = state.lastStart || '09:00'; $('fEnd').value = state.lastEnd || '17:00';
+      }
+    }
+    state.armed = false;
+    dlg.showModal();
+    revalidate();
+  }
+  $('delBtn').onclick = () => {
+    if (!state.editing) return;
+    state.bank = state.bank.filter(b => b.id !== state.editing);
+    persist(); dlg.close(); render(); toast('Shift deleted');
+  };
+  $('fabBtn').onclick = () => openSheet(dm.dayToISO(nextPickable(Math.max(todayDay() + 1, state.weekStart))));
+  $('cancelBtn').onclick = () => dlg.close();
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+
+  function candidateFromForm() {
+    const date = $('fDate').value, job = $('fJob').value.trim() || 'Bank';
+    const start = $('fStart').value, end = $('fEnd').value;
+    if (!date || !start || !end) return null;
+    return CALC.bankInstance(dm, { id: state.editing || 'new', job, date, start, end });
+  }
+
+  // nearest gap to any adjacent commitment (neutral info, not a warning)
+  function nearestGap(cand, ctx) {
+    let best = null;
+    for (const c of ctx) {
+      if (c.id === cand.id) continue;
+      let gap = null, side = null;
+      if (c.start >= cand.occupiedEnd) { gap = c.start - cand.occupiedEnd; side = 'before'; }
+      else if (cand.start >= c.occupiedEnd) { gap = cand.start - c.occupiedEnd; side = 'after'; }
+      if (gap !== null && (best === null || gap < best.gap)) best = { gap, side, job: c.job };
+    }
+    return best;
+  }
+
+  function revalidate() {
+    const v = $('verdict'), btn = $('saveBtn');
+    const cand = candidateFromForm();
+    // employer color preview + window hint for the chosen date
+    const jn = $('fJob').value.trim();
+    $('empDot').style.background = `var(--job-${jn ? jobSlot(jn) : 1})`;
+    if (cand) {
+      const d = dm.isoToDay(cand.date);
+      const excl = s => s.id !== cand.id;
+      const ctx = commitmentsAround(d - 4, d + 5).filter(excl);
+      const win = CALC.pickableWindow(d, ctx, RESTMIN);
+      const wh = $('winHint');
+      if (win.state === 'working') { wh.textContent = 'You already work this day'; wh.className = 'win-hint na'; }
+      else if (win.window <= 0) { wh.textContent = 'No usable window this day'; wh.className = 'win-hint na'; }
+      else { wh.textContent = `Window: ${hm(win.earliest)}–${win.latest % CALC.DAY === 0 ? '24:00' : hm(win.latest)} (${CALC.fmtHours(win.window)})`; wh.className = 'win-hint'; }
+
+      const res = CALC.validateBank(cand, ctx, RESTMIN);
+      const durTxt = CALC.fmtHours(cand.end - cand.start);
+      if (!res.ok) {
+        v.className = 'verdict block show';
+        v.innerHTML = `<b>⚡ Clash — this overlaps an existing commitment.</b><ul>${res.hard.map(x => `<li>${esc(x.message)}</li>`).join('')}</ul>`;
+        btn.disabled = false;
+        btn.className = state.armed ? 'btn-save danger' : 'btn-save';
+        btn.textContent = state.armed ? 'Tap again to confirm clash' : 'Save anyway';
+      } else if (res.warnings.length) {
+        v.className = 'verdict warn show';
+        v.innerHTML = `<b>Short rest.</b><ul>${res.warnings.map(x => `<li>${esc(x.message)}</li>`).join('')}</ul>`;
+        btn.disabled = false;
+        btn.className = state.armed ? 'btn-save confirm' : 'btn-save';
+        btn.textContent = state.armed ? 'Tap again to confirm' : 'Save anyway';
+      } else {
+        const gap = nearestGap(cand, ctx);
+        v.className = 'verdict ok show';
+        v.textContent = `Fits · ${durTxt} shift` + (gap ? ` · ${CALC.fmtHours(gap.gap)} ${gap.side === 'before' ? 'until' : 'since'} ${gap.job}` : '');
+        btn.disabled = false; btn.className = 'btn-save'; btn.textContent = 'Save shift';
+      }
+    } else {
+      v.className = 'verdict'; btn.disabled = true;
+    }
+  }
+  ['fDate','fJob','fStart','fEnd'].forEach(id => {
+    $(id).addEventListener('input', () => { state.armed = false; revalidate(); });
+  });
+
+  $('addForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const cand = candidateFromForm();
+    if (!cand) return;
+    const ctx = commitmentsAround(dm.isoToDay(cand.date) - 4, dm.isoToDay(cand.date) + 5);
+    const res = CALC.validateBank(cand, ctx, RESTMIN);
+    if ((!res.ok || res.warnings.length) && !state.armed) { state.armed = true; revalidate(); return; }
+    const job = $('fJob').value.trim() || 'Bank';
+    jobSlot(job); // ensure a color slot is assigned
+    const rec = {
+      id: state.editing || ('bank-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
+      job, date: $('fDate').value, start: $('fStart').value, end: $('fEnd').value,
+    };
+    if (state.editing) {
+      const i = state.bank.findIndex(b => b.id === state.editing);
+      if (i >= 0) state.bank[i] = rec; else state.bank.push(rec);
+    } else {
+      state.bank.push(rec);
+    }
+    state.lastEmployer = job;
+    state.lastStart = rec.start; state.lastEnd = rec.end;
+    persist();
+    dlg.close();
+    const d = dm.isoToDay(cand.date);
+    if (CALC.weekStartOf(d) !== state.weekStart) state.weekStart = Math.max(0, CALC.weekStartOf(d));
+    render();
+    const card = document.querySelector(`.day[data-date="${cand.date}"]`);
+    if (card) { card.classList.add('saved'); setTimeout(() => card.classList.remove('saved'), 800); }
+    toast(`${state.editing ? 'Updated' : 'Saved'} · ${job} ${rec.start}–${rec.end}`);
+    state.editing = null;
+  });
+
+  // ---- export / import ----
+  $('exportBtn').onclick = () => {
+    const payload = {
+      app: 'shiftdash', version: 1, exportedAt: new Date().toISOString(),
+      bank: state.bank, employers: state.employers, lastEmployer: state.lastEmployer,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `bank-shifts-${new Date().toISOString().slice(0,10)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    state.lastExport = new Date().toISOString().slice(0, 10);
+    persist(); render();
+    toast('Exported backup');
+  };
+  // ---- bulk paste import ----
+  const anchorYear = +ROTA.anchor.slice(0, 4);
+  function parseShiftLine(line) {
+    const m = line.trim().match(/^(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)[\s,;]+(\d{1,2}[:.]\d{2})\s*[-–to]+\s*(\d{1,2}[:.]\d{2})\s*(.*)$/i);
+    if (!m) return null;
+    let date = m[1];
+    if (date.includes('/')) {
+      const p = date.split('/').map(Number);
+      const y = p[2] ? (p[2] < 100 ? 2000 + p[2] : p[2]) : anchorYear;
+      date = `${y}-${String(p[1]).padStart(2, '0')}-${String(p[0]).padStart(2, '0')}`;
+    }
+    const t = s => { const [h, mm] = s.split(/[:.]/).map(Number); return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`; };
+    if (isNaN(dm.isoToDay(date))) return null;
+    return { date, start: t(m[2]), end: t(m[3]), job: m[4].trim() || state.lastEmployer || 'Bank' };
+  }
+  function parsePasted(text) {
+    const good = [], bad = [];
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      const p = parseShiftLine(line);
+      p ? good.push(p) : bad.push(line.trim());
+    }
+    return { good, bad };
+  }
+  const pasteDlg = $('pasteDlg');
+  $('pasteBtn').onclick = () => { $('pasteText').value = ''; $('pasteVerdict').className = 'verdict'; $('pasteSave').disabled = true; pasteDlg.showModal(); };
+  $('pasteCancel').onclick = () => pasteDlg.close();
+  pasteDlg.addEventListener('click', e => { if (e.target === pasteDlg) pasteDlg.close(); });
+  $('pasteText').addEventListener('input', () => {
+    const { good, bad } = parsePasted($('pasteText').value);
+    const v = $('pasteVerdict');
+    if (!good.length && !bad.length) { v.className = 'verdict'; $('pasteSave').disabled = true; return; }
+    let clashes = 0;
+    for (const g of good) {
+      const cand = CALC.bankInstance(dm, { id: 'p', ...g });
+      const cx = commitmentsAround(dm.isoToDay(g.date) - 4, dm.isoToDay(g.date) + 5);
+      if (!CALC.validateBank(cand, cx, 0).ok) clashes++;
+    }
+    v.className = bad.length ? 'verdict warn show' : 'verdict ok show';
+    v.innerHTML = `<b>${good.length} shift${good.length === 1 ? '' : 's'} ready</b>` +
+      (clashes ? ` · ${clashes} will show as ⚡ clash` : '') +
+      (bad.length ? `<br>Couldn't read: ${bad.slice(0, 3).map(esc).join(' | ')}${bad.length > 3 ? ' …' : ''}` : '');
+    $('pasteSave').disabled = !good.length;
+    $('pasteSave').textContent = good.length ? `Add ${good.length} shift${good.length === 1 ? '' : 's'}` : 'Add shifts';
+  });
+  $('pasteSave').onclick = () => {
+    const { good } = parsePasted($('pasteText').value);
+    if (!good.length) return;
+    for (const g of good) {
+      jobSlot(g.job);
+      state.bank.push({ id: 'bank-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...g });
+    }
+    state.lastEmployer = good[good.length - 1].job;
+    persist(); pasteDlg.close(); render();
+    toast(`Added ${good.length} shift${good.length === 1 ? '' : 's'}`);
+  };
+
+  // ---- .ics calendar import ----
+  function parseICS(text) {
+    const out = [];
+    for (const block of text.split('BEGIN:VEVENT').slice(1)) {
+      const g = re => (block.match(re) || [])[1];
+      const ds = g(/DTSTART[^:]*:(\d{8}T\d{4})/), de = g(/DTEND[^:]*:(\d{8}T\d{4})/);
+      if (!ds || !de) continue;
+      const job = (g(/SUMMARY[^:\n]*:([^\r\n]+)/) || '').trim() || 'Bank';
+      out.push({
+        date: `${ds.slice(0, 4)}-${ds.slice(4, 6)}-${ds.slice(6, 8)}`,
+        start: `${ds.slice(9, 11)}:${ds.slice(11, 13)}`,
+        end: `${de.slice(9, 11)}:${de.slice(11, 13)}`,
+        job,
+      });
+    }
+    return out;
+  }
+
+  $('importBtn').onclick = () => $('importFile').click();
+  $('importFile').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      if (text.includes('BEGIN:VCALENDAR')) {
+        const evs = parseICS(text);
+        if (!evs.length) { toast('No usable events in that calendar'); return; }
+        if (!confirm(`Add ${evs.length} shift(s) from this calendar file on top of what's stored?`)) return;
+        for (const g of evs) {
+          jobSlot(g.job);
+          state.bank.push({ id: 'bank-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...g });
+        }
+        persist(); render();
+        toast(`Imported ${evs.length} from calendar`);
+        return;
+      }
+      const data = JSON.parse(text);
+      const bank = Array.isArray(data.bank) ? data.bank.filter(b =>
+        b && b.id && b.job && /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') &&
+        /^\d{2}:\d{2}$/.test(b.start || '') && /^\d{2}:\d{2}$/.test(b.end || '')) : null;
+      if (!bank) { toast('Not a valid backup file'); return; }
+      if (state.bank.length && !confirm(`Replace ${state.bank.length} stored bank shift(s) with ${bank.length} from this file?`)) return;
+      state.bank = bank;
+      state.employers = Array.isArray(data.employers) ? data.employers.filter(x => typeof x === 'string') : state.employers;
+      state.lastEmployer = typeof data.lastEmployer === 'string' ? data.lastEmployer : state.lastEmployer;
+      persist(); render();
+      toast(`Imported ${bank.length} shift${bank.length === 1 ? '' : 's'}`);
+    } catch { toast('Could not read that file'); }
+  });
+
+  // ---- toast ----
+  let toastTimer;
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+
+  // ---- app shell: router, avatars, Me / Money / Rota views ----
+  const VIEWS = ['week', 'money', 'rota', 'me'];
+
+  function avatarInto(el, size) {
+    if (state.profile.photo) el.innerHTML = `<img src="${state.profile.photo}" alt="">`;
+    else {
+      const ini = (state.profile.name || '').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+      el.textContent = ini || '👤';
+    }
+  }
+  const updateAvatars = () => { avatarInto($('avatarTop')); avatarInto($('avatarBig')); };
+
+  function route() {
+    let v = location.hash.replace(/^#\/?/, '') || 'week';
+    if (!VIEWS.includes(v)) v = 'week';
+    document.body.dataset.view = v;
+    for (const id of VIEWS) $('view-' + id).hidden = id !== v;
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.nav === v));
+    if (v === 'week') render();
+    else if (v === 'money') renderMoney();
+    else if (v === 'rota') renderRota();
+    else if (v === 'me') renderMe();
+    scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', route);
+  document.querySelectorAll('.tab').forEach(t => t.onclick = () => { location.hash = '#/' + t.dataset.nav; });
+  $('avatarTop').onclick = () => { location.hash = '#/me'; };
+
+  // Money: waking hours × rate, six weeks from the current week
+  function renderMoney() {
+    const start = Math.max(minWeek(), CALC.weekStartOf(todayDay()));
+    const ctx = commitmentsAround(start - 8, start + 6 * 7 + 8);
+    // bank jobs only — the rota job is salaried monthly, outside hourly pay
+    const jobs = state.employers.filter((j, i, a) => a.indexOf(j) === i && j !== ROTA.job);
+    const rated = jobs.filter(j => +state.rates[j] > 0);
+    if (!rated.length) {
+      $('moneyBody').innerHTML = `<div class="hint">No hourly rates set yet. Add them under <a href="#/me" style="color:var(--job-3);font-weight:700">Me → Jobs &amp; rates</a> and your estimated pay appears here.</div>`;
+      return;
+    }
+    let rows = '', grand = 0, unratedHours = 0;
+    for (let w = 0; w < 6; w++) {
+      const from = start + w * 7, to = from + 7;
+      const perJob = {};
+      for (const s of ctx) {
+        const d = dm.isoToDay(s.date);
+        if (d >= from && d < to) perJob[s.job] = (perJob[s.job] || 0) + (s.end - s.start) / 60;
+      }
+      let pay = 0, parts = [];
+      for (const j of jobs) {
+        if (!perJob[j]) continue;
+        if (+state.rates[j] > 0) {
+          const p = perJob[j] * state.rates[j];
+          pay += p;
+          parts.push(`${esc(j)} £${p.toFixed(0)}`);
+        } else unratedHours += perJob[j];
+      }
+      grand += pay;
+      const [, m, dd] = dm.dayToISO(from).split('-').map(Number);
+      rows += `<tr><td>${dd}/${m}${w === 0 ? ' <span style="font-size:.7em;color:var(--ink-3)">this wk</span>' : ''}</td><td style="font-size:.76rem;color:var(--ink-2)">${parts.join(' · ') || '—'}</td><td class="r tot">£${pay.toFixed(2)}</td></tr>`;
+    }
+    $('moneyBody').innerHTML = `<table class="mtable">
+      <tr><th>Week</th><th>Breakdown</th><th class="r">Est. pay</th></tr>${rows}
+      <tr><td class="tot">6-week total</td><td></td><td class="r tot" style="color:var(--good-text)">£${grand.toFixed(2)}</td></tr>
+    </table>` + (unratedHours ? `<div class="hint">${fmtH(unratedHours)}h from bank jobs without a rate aren't counted — add rates in the Me tab.</div>` : '')
+      + `<div class="hint">${esc(ROTA.job)} is salaried monthly, so it isn't part of these hourly estimates.</div>`;
+  }
+
+  // Rota: read-only view of the 6-week template
+  function renderRota() {
+    $('rotaAnchor').textContent = ROTA.anchor;
+    let g = '<div></div>' + DOW.map(d => `<div class="hd">${d}</div>`).join('');
+    ROTA.weeks.forEach((wk, i) => {
+      g += `<div class="wk">W${i + 1}</div>` + wk.map(c => {
+        if (!c) return `<div class="rota-cell">OFF</div>`;
+        return `<div class="rota-cell on ${c.sleepIn ? 'si' : ''} ${c.provisional ? 'prov' : ''}" ${c.note ? `title="${esc(c.note)}"` : ''}>${c.start}–${c.end}${c.sleepIn ? '<br>☾ SI' : ''}${c.provisional ? ' ⚠' : ''}</div>`;
+      }).join('');
+    });
+    $('rotaGrid').innerHTML = g;
+  }
+
+  // Me: profile, preferences, jobs & rates
+  function renderMe() {
+    $('meName').value = state.profile.name || '';
+    $('meRest').value = +state.settings.restHours || 0;
+    updateAvatars();
+    const jobs = [ROTA.job, ...state.employers].filter((j, i, a) => a.indexOf(j) === i);
+    $('empRows').innerHTML = jobs.map(j => `
+      <div class="emp-line">
+        <span class="nm"><i style="background:var(--job-${jobSlot(j)})"></i>${esc(j)}${j === ROTA.job ? ' <span style="font-size:.68rem;color:var(--ink-3)">(rota)</span>' : ''}</span>
+        ${j === ROTA.job
+          ? '<span class="rate-in" style="font-size:.78rem">salaried · monthly</span>'
+          : `<span class="rate-in">£ <input type="number" min="0" step="0.01" inputmode="decimal" placeholder="—" data-rate="${esc(j)}" value="${+state.rates[j] > 0 ? state.rates[j] : ''}"> /h</span>`}
+      </div>`).join('');
+    $('empRows').querySelectorAll('[data-rate]').forEach(inp => {
+      inp.addEventListener('change', () => {
+        const v = parseFloat(inp.value);
+        if (v > 0) state.rates[inp.dataset.rate] = v; else delete state.rates[inp.dataset.rate];
+        persist(); toast('Rate saved');
+      });
+    });
+    $('backupMeta').textContent = state.bank.length
+      ? `${state.bank.length} bank shift${state.bank.length === 1 ? '' : 's'} stored${state.lastExport ? ` · last export ${state.lastExport}` : ' · never exported'}.`
+      : '';
+  }
+  $('meName').addEventListener('change', () => {
+    state.profile.name = $('meName').value.trim();
+    persist(); updateAvatars();
+  });
+  $('meRest').addEventListener('change', () => {
+    const v = Math.max(0, Math.min(16, parseFloat($('meRest').value) || 0));
+    state.settings.restHours = v;
+    RESTMIN = v * 60;
+    persist();
+    toast(v > 0 ? `Rest rule: ${v}h` : 'Rest rule off');
+  });
+  $('avatarBig').onclick = () => $('photoFile').click();
+  $('photoFile').addEventListener('change', e => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const s = Math.min(img.width, img.height);
+      c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 128, 128);
+      state.profile.photo = c.toDataURL('image/jpeg', 0.82);
+      URL.revokeObjectURL(img.src);
+      persist(); updateAvatars();
+      toast('Photo saved');
+    };
+    img.src = URL.createObjectURL(f);
+  });
+  let wipeArmed = false;
+  $('wipeBtn').onclick = () => {
+    if (!wipeArmed) {
+      wipeArmed = true;
+      $('wipeBtn').textContent = 'Tap again to delete everything';
+      setTimeout(() => { wipeArmed = false; $('wipeBtn').textContent = 'Delete all bank shifts'; }, 3000);
+      return;
+    }
+    state.bank = [];
+    persist(); renderMe();
+    toast('All bank shifts deleted');
+    wipeArmed = false;
+    $('wipeBtn').textContent = 'Delete all bank shifts';
+  };
+
+  // ---- calc self-check against the verified Week-1 fixture ----
+  (() => {
+    const st = CALC.weekStats(0, commitmentsAround(-8, 15).filter(s => s.source === 'rota'), dm);
+    if (st.waking !== 31.5 || st.committed !== 39.5 || st.free !== 128.5)
+      console.warn('calc self-check FAILED', st);
+    else console.info('calc self-check ok (W1: 31.5 waking / 39.5 committed / 128.5 free)');
+  })();
+
+  updateAvatars();
+  route();
+})();
+</script>
+</body>
+</html>
