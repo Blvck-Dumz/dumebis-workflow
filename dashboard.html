@@ -24,15 +24,10 @@ const SETTINGS = {
 };
 
 /* Bank shifts seeded on FIRST run only (when no saved data exists yet).
-   Read from the agency app calendar, Aug–Sep 2026. All were assumed to be
-   the 21:30–08:30 night pattern shown for Tue 11 Aug — tap any shift in the
-   dashboard to correct its times. */
-const INITIAL_BANK = [
-  "2026-08-11","2026-08-12","2026-08-17","2026-08-18","2026-08-19",
-  "2026-08-23","2026-08-24","2026-08-25","2026-08-26","2026-08-30",
-  "2026-08-31","2026-09-01","2026-09-06","2026-09-07","2026-09-08",
-  "2026-09-09","2026-09-13","2026-09-15","2026-09-20","2026-09-23",
-].map((date, i) => ({ id: "seed-" + i, job: "B&H City Council", date, start: "21:30", end: "08:30" }));
+   Deliberately empty in the published copy — real shift data lives in each
+   device's browser storage, never in this file. Move data between devices
+   with Me → Export JSON / Import file. */
+const INITIAL_BANK = [];
 
 /* Personal-time categories: life blocks you plan into your free windows.
    Add or rename freely; colours come from --cat-<key> CSS variables. */
@@ -248,8 +243,24 @@ header {
 .pick-tile .big.zero { color: var(--ink-3); }
 .pick-tile .sub { font-size: .78rem; color: var(--ink-2); font-weight: 550; }
 .statbar {
-  display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px;
+  display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px;
 }
+.filterbar {
+  display: flex; gap: 6px; margin: 0 -4px 14px; padding: 2px 4px;
+  overflow-x: auto; scrollbar-width: none;
+}
+.filterbar::-webkit-scrollbar { display: none; }
+.fchip {
+  display: inline-flex; align-items: center; gap: 6px; flex: none;
+  font-size: .78rem; font-weight: 700; color: var(--ink-2);
+  background: var(--card); border-radius: 99px; padding: 7px 13px;
+  box-shadow: 0 0 0 1px var(--ring);
+  transition: background .2s, color .2s;
+}
+.fchip i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.fchip.on { background: var(--ink); color: var(--bg); box-shadow: none; }
+.fchip.on i { outline: 1.5px solid var(--bg); }
+.filtered-note { font-size: .74rem; color: var(--ink-3); font-weight: 550; padding: 2px 0; }
 .chip {
   font-size: .74rem; font-weight: 600; color: var(--ink-2);
   background: var(--card); border-radius: 99px; padding: 5px 11px;
@@ -687,6 +698,7 @@ dialog::backdrop { background: rgba(10,8,14,.45); backdrop-filter: blur(2px); }
       </div>
     </div>
     <div class="statbar" id="statbar"></div>
+    <div class="filterbar" id="filterBar"></div>
     <section class="chart-card" style="margin:0 0 12px">
       <h3>This week, hour by hour</h3>
       <div class="chart-sub">green = yours · solid colour = working · faded = asleep on site · shaded columns = night</div>
@@ -1061,6 +1073,7 @@ const CALC = (() => {
     rates: saved.rates || { 'B&H City Council': 14.13 },
     settings: saved.settings || { restHours: SETTINGS.restHours },
     weekStart: 0,
+    filter: 'all',   // 'all' | a job name | 'personal' — view-only, never persisted
     editing: null,   // bank shift id while the sheet edits an existing shift
     armed: false,    // second-confirmation state (clash / short-rest)
   };
@@ -1159,6 +1172,15 @@ const CALC = (() => {
       chips.push(`<span class="chip prov">⚠ ${stats.provisional} provisional</span>`);
     $('statbar').innerHTML = chips.join('');
 
+    // organisation filter (day cards only; stats always reflect the full week)
+    const fJobs = [ROTA.job, ...state.employers].filter((j, i, a) => a.indexOf(j) === i);
+    const fchips = [`<button type="button" class="fchip ${state.filter === 'all' ? 'on' : ''}" data-filter="all">All</button>`]
+      .concat(fJobs.map(j =>
+        `<button type="button" class="fchip ${state.filter === j ? 'on' : ''}" data-filter="${esc(j)}"><i style="background:var(--job-${jobSlot(j)})"></i>${esc(j)}</button>`));
+    if (state.personal.length)
+      fchips.push(`<button type="button" class="fchip ${state.filter === 'personal' ? 'on' : ''}" data-filter="personal">✦ Personal</button>`);
+    $('filterBar').innerHTML = fchips.join('');
+
     // days
     const days = $('days');
     const pctx = personalAround(ws - 2, ws + 9);
@@ -1194,6 +1216,11 @@ const CALC = (() => {
     const dayShifts = ctx.filter(s => dm.isoToDay(s.date) === d).sort((x, y) => x.start - y.start);
     const overnightIn = ctx.find(s => s.sleepIn && dm.isoToDay(s.date) === d - 1 && s.occupiedEnd > d * CALC.DAY);
     const win = CALC.pickableWindow(d, ctx, RESTMIN);
+    const f = state.filter;
+    const showW = s => f === 'all' || s.job === f;
+    const showP = f === 'all' || f === 'personal';
+    const pDay = pctx.filter(p => dm.isoToDay(p.date) === d).sort((a, b) => a.start - b.start);
+    let hidden = 0;
 
     const el = document.createElement('section');
     el.className = 'day ' + (win.state === 'working' ? 'working' : win.state);
@@ -1202,16 +1229,18 @@ const CALC = (() => {
 
     let h = `<div class="day-head"><span class="dow">${dow}</span><span class="dnum">${dayNum} ${MONTHS[m-1]}</span>${d === tDay ? '<span class="today-tag">Today</span>' : ''}</div>`;
 
-    if (overnightIn) {
+    if (overnightIn && showW(overnightIn)) {
       h += `<div class="si-cap" style="--jc:var(--job-${jobSlot(overnightIn.job)})"><span class="moon">☾</span> asleep on site until ${hm(overnightIn.occupiedEnd)}</div>`;
     }
     // waking shifts from yesterday that run past midnight into this morning
     for (const s of ctx.filter(s => !s.sleepIn && dm.isoToDay(s.date) === d - 1 && s.end > d * CALC.DAY)) {
+      if (!showW(s)) continue;
       h += `<div class="si-cap solid" style="--jc:var(--job-${jobSlot(s.job)})">⇠ on shift until ${hm(s.end)} · ${esc(s.job)}</div>`;
     }
 
     if (win.state === 'working') {
-      for (const s of dayShifts) {
+      hidden += dayShifts.filter(s => !showW(s)).length;
+      for (const s of dayShifts.filter(showW)) {
         const slot = jobSlot(s.job);
         const durH = CALC.fmtHours(s.end - s.start);
         const crossesMidnight = s.end > (d + 1) * CALC.DAY;
@@ -1247,7 +1276,8 @@ const CALC = (() => {
     }
 
     // personal time blocks on this day (life, not work)
-    for (const p of pctx.filter(p => dm.isoToDay(p.date) === d).sort((a, b) => a.start - b.start)) {
+    if (!showP) hidden += pDay.length;
+    for (const p of showP ? pDay : []) {
       const c = catOf(p.cat);
       const cross = p.end > (d + 1) * CALC.DAY;
       h += `<div class="pblock" data-pedit="${p.id}" style="--cc:var(--cat-${c.key})">
@@ -1257,9 +1287,19 @@ const CALC = (() => {
       </div>`;
     }
 
+    if (hidden > 0)
+      h += `<div class="filtered-note">${hidden} hidden by filter</div>`;
+
     el.innerHTML = h;
     return el;
   }
+
+  $('filterBar').addEventListener('click', e => {
+    const b = e.target.closest('[data-filter]');
+    if (!b) return;
+    state.filter = b.dataset.filter;
+    render();
+  });
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 

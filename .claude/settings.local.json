@@ -14,7 +14,8 @@
       "Bash(gh api *)",
       "Bash(git commit -q -m 'Rename to Dumebi'\\\\''s Workflow; add personal time blocks \\(Phase 1 life planning\\) *)",
       "Bash(git push *)",
-      "Bash(curl -s -o /dev/null -w \"%{http_code}\" https://blvck-dumz.github.io/dumebis-workflow/dashboard.html)"
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" https://blvck-dumz.github.io/dumebis-workflow/dashboard.html)",
+      "Bash(git commit -q -m 'Add organisation filter chips; strip seeded shift data from published copy *)"
     ]
   }
 }
