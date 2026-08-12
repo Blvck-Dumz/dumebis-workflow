@@ -34,6 +34,17 @@ const INITIAL_BANK = [
   "2026-09-09","2026-09-13","2026-09-15","2026-09-20","2026-09-23",
 ].map((date, i) => ({ id: "seed-" + i, job: "B&H City Council", date, start: "21:30", end: "08:30" }));
 
+/* Personal-time categories: life blocks you plan into your free windows.
+   Add or rename freely; colours come from --cat-<key> CSS variables. */
+const CATEGORIES = [
+  { key: "gym",      label: "Gym",           icon: "🏋" },
+  { key: "reading",  label: "Reading",       icon: "📖" },
+  { key: "content",  label: "Content",       icon: "🎬" },
+  { key: "business", label: "Business",      icon: "💡" },
+  { key: "meal",     label: "Meal prep",     icon: "🍳" },
+  { key: "other",    label: "Other",         icon: "✦" },
+];
+
 const ROTA = {
   job: "Grace Eyre",
   anchor: "2026-08-17",
@@ -69,6 +80,12 @@ const ROTA = {
   --good: #0ca30c;
   --good-text: #006300;
   --night: #4657c9;
+  --cat-gym: #c2410c;
+  --cat-reading: #0f766e;
+  --cat-content: #a21caf;
+  --cat-business: #a16207;
+  --cat-meal: #4d7c0f;
+  --cat-other: #6b7280;
   --warn: #b97900;
   --warn-raw: #fab219;
   --crit: #d03b3b;
@@ -96,6 +113,12 @@ const ROTA = {
     --good: #0ca30c;
     --good-text: #37c437;
     --night: #93a2f2;
+    --cat-gym: #fb923c;
+    --cat-reading: #2dd4bf;
+    --cat-content: #e879f9;
+    --cat-business: #facc15;
+    --cat-meal: #a3e635;
+    --cat-other: #9ca3af;
     --warn: #fab219;
     --crit: #e05252;
     --crit-text: #ef8080;
@@ -122,6 +145,12 @@ const ROTA = {
   --good: #0ca30c;
   --good-text: #37c437;
   --night: #93a2f2;
+  --cat-gym: #fb923c;
+  --cat-reading: #2dd4bf;
+  --cat-content: #e879f9;
+  --cat-business: #facc15;
+  --cat-meal: #a3e635;
+  --cat-other: #9ca3af;
   --warn: #fab219;
   --crit: #e05252;
   --crit-text: #ef8080;
@@ -523,6 +552,36 @@ body:not([data-view="week"]) .fab { display: none; }
   background: color-mix(in srgb, var(--crit) 12%, transparent); color: var(--crit-text);
 }
 
+/* ── personal blocks (life, not work): hollow/dashed = yours ── */
+.pblock {
+  --cc: var(--cat-other);
+  border: 1.5px dashed var(--cc); border-radius: 12px;
+  background: color-mix(in srgb, var(--cc) 7%, var(--card));
+  padding: 7px 10px; margin-top: 6px; position: relative; cursor: pointer;
+}
+.pblock .times { font-weight: 700; font-size: .88rem; font-variant-numeric: tabular-nums; }
+.pblock .meta { display: flex; align-items: center; gap: 6px; font-size: .74rem; font-weight: 650; margin-top: 1px; }
+.pblock .meta .cdot { width: 8px; height: 8px; border-radius: 2.5px; background: var(--cc); flex: none; }
+.pblock .catname { color: var(--ink-2); }
+.seg {
+  display: flex; background: var(--card-2); border-radius: 12px; padding: 3px; margin-bottom: 12px;
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+.seg button {
+  flex: 1; height: 36px; border-radius: 9px; font-size: .82rem; font-weight: 700; color: var(--ink-3);
+  transition: background .2s, color .2s;
+}
+.seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.cat-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cat-chip {
+  --cc: var(--cat-other);
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 7px 12px; border-radius: 99px; font-size: .8rem; font-weight: 700;
+  border: 1.5px dashed color-mix(in srgb, var(--cc) 55%, transparent); color: var(--ink-2);
+  transition: background .15s, color .15s;
+}
+.cat-chip.on { background: color-mix(in srgb, var(--cc) 16%, transparent); border-style: solid; border-color: var(--cc); color: var(--ink); }
+
 /* ── dialog / bottom sheet ─────────────────────────────────── */
 dialog {
   border: 0; padding: 0; background: transparent; max-width: none; max-height: none;
@@ -742,21 +801,29 @@ dialog::backdrop { background: rgba(10,8,14,.45); backdrop-filter: blur(2px); }
 <dialog id="addDlg">
   <form class="sheet" method="dialog" id="addForm">
     <div class="grab"></div>
-    <h2>Add bank shift</h2>
+    <h2 id="sheetTitle">Add bank shift</h2>
+    <div class="seg" id="typeSeg">
+      <button type="button" data-type="bank" class="on">Bank shift</button>
+      <button type="button" data-type="personal">Personal time</button>
+    </div>
     <div class="win-hint" id="winHint"></div>
     <div class="frow">
       <div class="field" style="flex:1.6">
         <label for="fDate">Date</label>
         <input type="date" id="fDate" required style="font-size:.92rem;padding:0 8px">
       </div>
-      <div class="field" style="flex:2">
+      <div class="field" style="flex:2" id="jobField">
         <label for="fJob">Employer</label>
         <div class="emp-row">
           <span class="emp-dot" id="empDot"></span>
-          <input type="text" id="fJob" list="empList" placeholder="e.g. Southdown" required autocomplete="off">
+          <input type="text" id="fJob" list="empList" placeholder="e.g. Southdown" autocomplete="off">
           <datalist id="empList"></datalist>
         </div>
       </div>
+    </div>
+    <div class="field" id="catField" hidden style="margin-bottom:10px">
+      <label>Category</label>
+      <div class="cat-chips" id="catChips"></div>
     </div>
     <div class="frow">
       <div class="field">
@@ -973,6 +1040,7 @@ const CALC = (() => {
         lastEmployer: state.lastEmployer, theme: state.theme,
         lastExport: state.lastExport,
         lastStart: state.lastStart, lastEnd: state.lastEnd,
+        personal: state.personal, lastCat: state.lastCat,
         profile: state.profile, rates: state.rates, settings: state.settings,
       }));
     } catch {}
@@ -987,6 +1055,8 @@ const CALC = (() => {
     lastStart: saved.lastStart || '', lastEnd: saved.lastEnd || '',
     theme: saved.theme || 'auto',
     lastExport: saved.lastExport || null,
+    personal: Array.isArray(saved.personal) ? saved.personal : [],  // {id, cat, date, start, end}
+    lastCat: saved.lastCat || 'gym',
     profile: saved.profile || { name: '', photo: null },
     rates: saved.rates || { 'B&H City Council': 14.13 },
     settings: saved.settings || { restHours: SETTINGS.restHours },
@@ -1018,6 +1088,18 @@ const CALC = (() => {
   };
 
   const bankInstances = () => state.bank.map(b => CALC.bankInstance(dm, b));
+
+  // personal time blocks: life, not work — never counted as commitments
+  const CATMAP = Object.fromEntries(CATEGORIES.map(c => [c.key, c]));
+  const catOf = k => CATMAP[k] || CATMAP.other;
+  const personalInstances = () => state.personal.map(p => ({
+    ...CALC.bankInstance(dm, { id: p.id, job: catOf(p.cat).label, date: p.date, start: p.start, end: p.end }),
+    source: 'personal', cat: p.cat,
+  }));
+  const personalAround = (fromDay, toDay) => personalInstances().filter(s => {
+    const d = dm.isoToDay(s.date);
+    return d >= fromDay - 2 && d < toDay + 1;
+  });
   const commitmentsAround = (fromDay, toDay) =>
     CALC.expandRota(ROTA, dm, fromDay, toDay)
       .concat(bankInstances().filter(s => {
@@ -1069,15 +1151,20 @@ const CALC = (() => {
     ];
     if (ws >= 0)
       chips.push(`<span class="chip">Cycle avg <b>${fmtH(cycleWaking / CYCLE)}h</b> / ${fmtH(ROTA.contractWeeklyHours)}h contract</span>`);
+    const pWeekMin = personalInstances().reduce((a, p) =>
+      a + Math.max(0, Math.min(p.end, (ws + 7) * CALC.DAY) - Math.max(p.start, ws * CALC.DAY)), 0);
+    if (pWeekMin > 0)
+      chips.push(`<span class="chip">Planned for me <b>${fmtH(pWeekMin / 60)}h</b></span>`);
     if (stats.provisional > 0)
       chips.push(`<span class="chip prov">⚠ ${stats.provisional} provisional</span>`);
     $('statbar').innerHTML = chips.join('');
 
     // days
     const days = $('days');
+    const pctx = personalAround(ws - 2, ws + 9);
     days.innerHTML = '';
     for (let d = ws; d < ws + 7; d++) {
-      days.appendChild(renderDay(d, ctx, tDay));
+      days.appendChild(renderDay(d, ctx, tDay, pctx));
     }
     days.className = 'days anim-' + (animDir === 'left' ? 'l' : animDir === 'right' ? 'r' : 'in');
     animDir = 'in';
@@ -1100,7 +1187,7 @@ const CALC = (() => {
       : '';
   }
 
-  function renderDay(d, ctx, tDay) {
+  function renderDay(d, ctx, tDay, pctx = []) {
     const iso = dm.dayToISO(d);
     const [, m, dayNum] = iso.split('-').map(Number);
     const dow = DOW[((d % 7) + 7) % 7];
@@ -1159,6 +1246,17 @@ const CALC = (() => {
       }
     }
 
+    // personal time blocks on this day (life, not work)
+    for (const p of pctx.filter(p => dm.isoToDay(p.date) === d).sort((a, b) => a.start - b.start)) {
+      const c = catOf(p.cat);
+      const cross = p.end > (d + 1) * CALC.DAY;
+      h += `<div class="pblock" data-pedit="${p.id}" style="--cc:var(--cat-${c.key})">
+        <div class="times">${hm(p.start)}–${hm(p.end)}${cross ? ' <span style="font-size:.7em;color:var(--ink-3)">+1d</span>' : ''}</div>
+        <div class="meta"><span class="cdot"></span><span class="catname">${c.icon} ${esc(c.label)} · ${CALC.fmtHours(p.end - p.start)}</span><span class="tap-hint">tap to edit</span></div>
+        <button type="button" class="del-btn" data-pdel="${p.id}" aria-label="Delete personal block">✕</button>
+      </div>`;
+    }
+
     el.innerHTML = h;
     return el;
   }
@@ -1207,11 +1305,27 @@ const CALC = (() => {
       freeNight += n; freeDay += (fe - fs) - n;
     }
 
+    // personal time planned inside those free windows, per category
+    const pInst = personalInstances();
+    const perCat = {};
+    let plannedTotal = 0, plannedNight = 0;
+    for (const [fs, fe] of free) for (const p of pInst) {
+      const os = Math.max(fs, p.start, wS), oe = Math.min(fe, p.end, wE);
+      if (oe <= os) continue;
+      perCat[p.cat] = (perCat[p.cat] || 0) + (oe - os);
+      plannedTotal += oe - os;
+      for (const [a, b] of nightWins) plannedNight += ovl(os, oe, a, b);
+    }
+    freeDay -= plannedTotal - plannedNight;
+    freeNight -= plannedNight;
+
     // donut
     const jobs = [ROTA.job, ...state.employers.filter(j => perJob[j])].filter(j => perJob[j]);
     const segs = [
       ...jobs.map(j => ({ label: j, min: perJob[j], color: `var(--job-${jobSlot(j)})`, op: 1 })),
       { label: 'Asleep on site', min: overnightMin, color: 'var(--job-0)', op: .38 },
+      ...CATEGORIES.filter(c => perCat[c.key]).map(c =>
+        ({ label: `${c.icon} ${c.label}`, min: perCat[c.key], color: `var(--cat-${c.key})`, op: 1 })),
       { label: 'Free · daytime', min: freeDay, color: 'var(--good)', op: .9 },
       { label: 'Free · night', min: freeNight, color: 'var(--good)', op: .4 },
     ].filter(s => s.min > 0);
@@ -1225,7 +1339,7 @@ const CALC = (() => {
     }
     const freeTotal = (freeDay + freeNight) / 60;
     dsvg += `<text x="${SZ/2}" y="${SZ/2 - 2}" text-anchor="middle" font-size="24" font-weight="800" fill="var(--ink)">${fmtH(freeTotal)}</text>`;
-    dsvg += `<text x="${SZ/2}" y="${SZ/2 + 16}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--ink-2)">hours free</text></svg>`;
+    dsvg += `<text x="${SZ/2}" y="${SZ/2 + 16}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--ink-2)">${plannedTotal > 0 ? 'h unplanned' : 'hours free'}</text></svg>`;
     $('donut').innerHTML = dsvg;
     $('donutLegend').innerHTML = segs.map(s =>
       `<span class="li"><i style="background:${s.color};opacity:${s.op}"></i>${esc(s.label)}<b>${fmtH(s.min / 60)}h</b></span>`).join('');
@@ -1266,6 +1380,11 @@ const CALC = (() => {
           if (oe > os)
             svg += `<rect x="${x(os - dS)}" y="${y + 1.5}" width="${Math.max(1.5, x(oe - dS) - x(os - dS))}" height="${RH - 3}" rx="3" fill="var(--job-${jobSlot(c.job)})" opacity=".38"/>`;
         }
+      }
+      for (const p of pInst) {
+        const os = Math.max(p.start, dS), oe = Math.min(p.end, dE);
+        if (oe > os)
+          svg += `<rect x="${x(os - dS)}" y="${y + 2.5}" width="${Math.max(1.5, x(oe - dS) - x(os - dS))}" height="${RH - 5}" rx="3" fill="var(--cat-${catOf(p.cat).key})" fill-opacity=".2" stroke="var(--cat-${catOf(p.cat).key})" stroke-width="1.2" stroke-dasharray="3 2"/>`;
       }
     }
     for (let hh = 6; hh < 24; hh += 6)
@@ -1390,6 +1509,19 @@ const CALC = (() => {
       }
       return;
     }
+    const pdel = e.target.closest('[data-pdel]');
+    if (pdel) {
+      if (pdel.classList.contains('armed')) {
+        state.personal = state.personal.filter(b => b.id !== pdel.dataset.pdel);
+        persist(); render(); toast('Personal block deleted');
+      } else {
+        pdel.classList.add('armed'); pdel.textContent = 'sure?';
+        setTimeout(() => { pdel.classList.remove('armed'); pdel.textContent = '✕'; }, 2500);
+      }
+      return;
+    }
+    const pedit = e.target.closest('[data-pedit]');
+    if (pedit) { openSheet(null, pedit.dataset.pedit, 'personal'); return; }
     const edit = e.target.closest('[data-edit]');
     if (edit) openSheet(null, edit.dataset.edit);
   });
@@ -1448,15 +1580,41 @@ const CALC = (() => {
     return Math.max(0, fromDay);
   }
 
-  function openSheet(iso, editId = null) {
+  let sheetType = 'bank', selCat = 'gym';
+  function setSheetType(t) {
+    sheetType = t;
+    $('typeSeg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.type === t));
+    $('jobField').hidden = t !== 'bank';
+    $('catField').hidden = t !== 'personal';
+    $('sheetTitle').textContent = (state.editing ? 'Edit ' : 'Add ') + (t === 'bank' ? 'bank shift' : 'personal time');
+  }
+  function renderCatChips() {
+    $('catChips').innerHTML = CATEGORIES.map(c =>
+      `<button type="button" class="cat-chip ${c.key === selCat ? 'on' : ''}" data-cat="${c.key}" style="--cc:var(--cat-${c.key})">${c.icon} ${esc(c.label)}</button>`).join('');
+  }
+  $('catChips').addEventListener('click', e => {
+    const b = e.target.closest('[data-cat]');
+    if (!b) return;
+    selCat = b.dataset.cat; state.armed = false; renderCatChips(); revalidate();
+  });
+  $('typeSeg').addEventListener('click', e => {
+    const b = e.target.closest('[data-type]');
+    if (!b || state.editing) return;  // type is fixed while editing an existing entry
+    state.armed = false; setSheetType(b.dataset.type); revalidate();
+  });
+
+  function openSheet(iso, editId = null, kind = 'bank') {
     state.editing = editId;
-    const rec = editId ? state.bank.find(b => b.id === editId) : null;
+    const rec = editId ? (kind === 'personal' ? state.personal : state.bank).find(b => b.id === editId) : null;
     if (editId && !rec) return;
-    document.querySelector('.sheet h2').textContent = rec ? 'Edit bank shift' : 'Add bank shift';
+    if (rec && kind === 'personal') selCat = rec.cat; else selCat = state.lastCat || 'gym';
+    setSheetType(kind);
+    renderCatChips();
     $('delBtn').hidden = !rec;
     $('empList').innerHTML = state.employers.map(e => `<option value="${esc(e)}">`).join('');
     if (rec) {
-      $('fDate').value = rec.date; $('fJob').value = rec.job;
+      $('fDate').value = rec.date;
+      if (kind === 'bank') $('fJob').value = rec.job;
       $('fStart').value = rec.start; $('fEnd').value = rec.end;
     } else {
       const d = dm.isoToDay(iso);
@@ -1481,18 +1639,41 @@ const CALC = (() => {
   }
   $('delBtn').onclick = () => {
     if (!state.editing) return;
-    state.bank = state.bank.filter(b => b.id !== state.editing);
-    persist(); dlg.close(); render(); toast('Shift deleted');
+    if (sheetType === 'personal') state.personal = state.personal.filter(b => b.id !== state.editing);
+    else state.bank = state.bank.filter(b => b.id !== state.editing);
+    persist(); dlg.close(); render(); toast('Deleted');
   };
   $('fabBtn').onclick = () => openSheet(dm.dayToISO(nextPickable(Math.max(todayDay() + 1, state.weekStart))));
   $('cancelBtn').onclick = () => dlg.close();
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 
   function candidateFromForm() {
-    const date = $('fDate').value, job = $('fJob').value.trim() || 'Bank';
-    const start = $('fStart').value, end = $('fEnd').value;
+    const date = $('fDate').value, start = $('fStart').value, end = $('fEnd').value;
     if (!date || !start || !end) return null;
+    const job = sheetType === 'personal' ? catOf(selCat).label : ($('fJob').value.trim() || 'Bank');
     return CALC.bankInstance(dm, { id: state.editing || 'new', job, date, start, end });
+  }
+
+  // Sheet-mode-aware assessment: bank shifts hard-clash against work and
+  // soft-warn on personal blocks; personal time only ever soft-warns.
+  function assessCandidate(cand) {
+    const d = dm.isoToDay(cand.date);
+    const excl = s => s.id !== cand.id;
+    const work = commitmentsAround(d - 4, d + 5).filter(excl);
+    const pers = personalAround(d - 4, d + 5).filter(excl);
+    const hits = list => list.filter(c => c.start < cand.occupiedEnd && cand.start < c.occupiedEnd);
+    if (sheetType === 'personal') {
+      const warn = hits(work).map(c => `Overlaps your shift: ${c.job} ${hm(c.start)}–${hm(c.end)}`)
+        .concat(hits(pers).map(c => `Overlaps ${c.job} ${hm(c.start)}–${hm(c.end)}`));
+      return { hard: [], warn, work };
+    }
+    const res = CALC.validateBank(cand, work, RESTMIN);
+    return {
+      hard: res.hard.map(x => x.message),
+      warn: res.warnings.map(x => x.message)
+        .concat(hits(pers).map(c => `Eats into ${c.job} ${hm(c.start)}–${hm(c.end)}`)),
+      work,
+    };
   }
 
   // nearest gap to any adjacent commitment (neutral info, not a warning)
@@ -1524,25 +1705,27 @@ const CALC = (() => {
       else if (win.window <= 0) { wh.textContent = 'No usable window this day'; wh.className = 'win-hint na'; }
       else { wh.textContent = `Window: ${hm(win.earliest)}–${win.latest % CALC.DAY === 0 ? '24:00' : hm(win.latest)} (${CALC.fmtHours(win.window)})`; wh.className = 'win-hint'; }
 
-      const res = CALC.validateBank(cand, ctx, RESTMIN);
+      const a = assessCandidate(cand);
       const durTxt = CALC.fmtHours(cand.end - cand.start);
-      if (!res.ok) {
+      if (a.hard.length) {
         v.className = 'verdict block show';
-        v.innerHTML = `<b>⚡ Clash — this overlaps an existing commitment.</b><ul>${res.hard.map(x => `<li>${esc(x.message)}</li>`).join('')}</ul>`;
+        v.innerHTML = `<b>⚡ Clash — this overlaps an existing commitment.</b><ul>${a.hard.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
         btn.disabled = false;
         btn.className = state.armed ? 'btn-save danger' : 'btn-save';
         btn.textContent = state.armed ? 'Tap again to confirm clash' : 'Save anyway';
-      } else if (res.warnings.length) {
+      } else if (a.warn.length) {
         v.className = 'verdict warn show';
-        v.innerHTML = `<b>Short rest.</b><ul>${res.warnings.map(x => `<li>${esc(x.message)}</li>`).join('')}</ul>`;
+        v.innerHTML = `<b>${sheetType === 'personal' ? 'Heads up.' : 'Heads up.'}</b><ul>${a.warn.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
         btn.disabled = false;
         btn.className = state.armed ? 'btn-save confirm' : 'btn-save';
         btn.textContent = state.armed ? 'Tap again to confirm' : 'Save anyway';
       } else {
-        const gap = nearestGap(cand, ctx);
+        const gap = sheetType === 'bank' ? nearestGap(cand, a.work) : null;
         v.className = 'verdict ok show';
-        v.textContent = `Fits · ${durTxt} shift` + (gap ? ` · ${CALC.fmtHours(gap.gap)} ${gap.side === 'before' ? 'until' : 'since'} ${gap.job}` : '');
-        btn.disabled = false; btn.className = 'btn-save'; btn.textContent = 'Save shift';
+        v.textContent = sheetType === 'personal'
+          ? `Fits · ${durTxt} of ${catOf(selCat).label.toLowerCase()}`
+          : `Fits · ${durTxt} shift` + (gap ? ` · ${CALC.fmtHours(gap.gap)} ${gap.side === 'before' ? 'until' : 'since'} ${gap.job}` : '');
+        btn.disabled = false; btn.className = 'btn-save'; btn.textContent = 'Save';
       }
     } else {
       v.className = 'verdict'; btn.disabled = true;
@@ -1556,39 +1739,53 @@ const CALC = (() => {
     e.preventDefault();
     const cand = candidateFromForm();
     if (!cand) return;
-    const ctx = commitmentsAround(dm.isoToDay(cand.date) - 4, dm.isoToDay(cand.date) + 5);
-    const res = CALC.validateBank(cand, ctx, RESTMIN);
-    if ((!res.ok || res.warnings.length) && !state.armed) { state.armed = true; revalidate(); return; }
-    const job = $('fJob').value.trim() || 'Bank';
-    jobSlot(job); // ensure a color slot is assigned
-    const rec = {
-      id: state.editing || ('bank-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
-      job, date: $('fDate').value, start: $('fStart').value, end: $('fEnd').value,
-    };
-    if (state.editing) {
-      const i = state.bank.findIndex(b => b.id === state.editing);
-      if (i >= 0) state.bank[i] = rec; else state.bank.push(rec);
+    const a = assessCandidate(cand);
+    if ((a.hard.length || a.warn.length) && !state.armed) { state.armed = true; revalidate(); return; }
+    const wasEditing = !!state.editing;
+    let label;
+    if (sheetType === 'personal') {
+      const rec = {
+        id: state.editing || ('per-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
+        cat: selCat, date: $('fDate').value, start: $('fStart').value, end: $('fEnd').value,
+      };
+      if (state.editing) {
+        const i = state.personal.findIndex(b => b.id === state.editing);
+        if (i >= 0) state.personal[i] = rec; else state.personal.push(rec);
+      } else state.personal.push(rec);
+      state.lastCat = selCat;
+      label = `${catOf(selCat).label} ${rec.start}–${rec.end}`;
     } else {
-      state.bank.push(rec);
+      const job = $('fJob').value.trim() || 'Bank';
+      jobSlot(job); // ensure a color slot is assigned
+      const rec = {
+        id: state.editing || ('bank-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
+        job, date: $('fDate').value, start: $('fStart').value, end: $('fEnd').value,
+      };
+      if (state.editing) {
+        const i = state.bank.findIndex(b => b.id === state.editing);
+        if (i >= 0) state.bank[i] = rec; else state.bank.push(rec);
+      } else state.bank.push(rec);
+      state.lastEmployer = job;
+      state.lastStart = rec.start; state.lastEnd = rec.end;
+      label = `${job} ${rec.start}–${rec.end}`;
     }
-    state.lastEmployer = job;
-    state.lastStart = rec.start; state.lastEnd = rec.end;
     persist();
     dlg.close();
     const d = dm.isoToDay(cand.date);
-    if (CALC.weekStartOf(d) !== state.weekStart) state.weekStart = Math.max(0, CALC.weekStartOf(d));
+    if (CALC.weekStartOf(d) !== state.weekStart) state.weekStart = Math.max(minWeek(), CALC.weekStartOf(d));
     render();
     const card = document.querySelector(`.day[data-date="${cand.date}"]`);
     if (card) { card.classList.add('saved'); setTimeout(() => card.classList.remove('saved'), 800); }
-    toast(`${state.editing ? 'Updated' : 'Saved'} · ${job} ${rec.start}–${rec.end}`);
+    toast(`${wasEditing ? 'Updated' : 'Saved'} · ${label}`);
     state.editing = null;
   });
 
   // ---- export / import ----
   $('exportBtn').onclick = () => {
     const payload = {
-      app: 'shiftdash', version: 1, exportedAt: new Date().toISOString(),
+      app: 'shiftdash', version: 2, exportedAt: new Date().toISOString(),
       bank: state.bank, employers: state.employers, lastEmployer: state.lastEmployer,
+      personal: state.personal, rates: state.rates,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -1701,6 +1898,11 @@ const CALC = (() => {
       if (!bank) { toast('Not a valid backup file'); return; }
       if (state.bank.length && !confirm(`Replace ${state.bank.length} stored bank shift(s) with ${bank.length} from this file?`)) return;
       state.bank = bank;
+      if (Array.isArray(data.personal))
+        state.personal = data.personal.filter(p => p && p.id && p.cat &&
+          /^\d{4}-\d{2}-\d{2}$/.test(p.date || '') && /^\d{2}:\d{2}$/.test(p.start || '') && /^\d{2}:\d{2}$/.test(p.end || ''));
+      if (data.rates && typeof data.rates === 'object')
+        state.rates = { ...state.rates, ...data.rates };
       state.employers = Array.isArray(data.employers) ? data.employers.filter(x => typeof x === 'string') : state.employers;
       state.lastEmployer = typeof data.lastEmployer === 'string' ? data.lastEmployer : state.lastEmployer;
       persist(); render();

@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node test.js)",
+      "Bash(node scripts/validate_palette.js \"#4a3aa7,#1baf7a,#eb6834,#2a78d6,#e87ba4\" --mode light --surface \"#faf8f4\")",
+      "Bash(node scripts/validate_palette.js \"#9085e9,#199e70,#d95926,#3987e5,#d55181\" --mode dark --surface \"#17161c\")",
+      "Bash(node tests/test.js)",
+      "Bash(python3 -)",
+      "Bash(gh auth *)",
+      "Bash(git init *)",
+      "Bash(git add *)",
+      "Bash(git commit -q -m 'Dumebi'\\\\''s Workflow — shift & life planning dashboard *)",
+      "Bash(gh repo *)",
+      "Bash(gh api *)",
+      "Bash(git commit -q -m 'Rename to Dumebi'\\\\''s Workflow; add personal time blocks \\(Phase 1 life planning\\) *)",
+      "Bash(git push *)",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" https://blvck-dumz.github.io/dumebis-workflow/dashboard.html)"
+    ]
+  }
+}
